@@ -14,7 +14,7 @@
       data-tryon-brand="اپتیک آروین"
       data-tryon-accent="#9d2c1a"
       data-tryon-lang="fa"
-      data-tryon-config='{"features":{"faceScan":true}}'
+      data-tryon-config='{"features":{"faceScan":true},"catalogImages":"./site/frames/"}'
       data-tryon-preload="none"
       defer
     ></script>
@@ -34,24 +34,30 @@
         <a href="./studio.html">استودیو</a>
       </nav>
       <button class="tryon-btn navCta" type="button" data-tryon-open data-tryon-sku="AR-101">پرو با دوربین</button>
+      <button id="bagOpen" aria-haspopup="dialog" type="button">سبد <span id="bagCount">۰</span></button>
     </header>
 
+    <dialog id="bag" aria-labelledby="bagTitle">
+      <form method="dialog"><h2 id="bagTitle">سبد آزمایشی</h2><button aria-label="بستن" type="submit">×</button></form>
+      <p>انتخاب‌ها در همین زبانه می‌مانند. سفارشی ثبت نمی‌شود.</p>
+      <div id="bagRows"></div>
+    </dialog>
     <main id="main">
       <section class="hero" aria-labelledby="heroTitle">
         <div class="heroCopy">
           <h1 id="heroTitle">عینک را قبل از سفارش، روی صورتت ببین.</h1>
           <p class="lede">
-            این قفسهٔ آروین است. دکمهٔ پرو کنار هر فریم، همان مدل را با دوربین گوشی روی صورتت می‌نشاند. لازم نیست هر عینک را جدا جدا از نو باز کنی؛ یک‌بار دوربین روشن شود، بقیه را همان‌جا ورق می‌زنی.
+            با دوربین یا عکس خودت شروع کن. مدل و رنگ فریم را عوض کن و با اسکن صورت، جای عینک را روی بینی تنظیم کن.
           </p>
           <div class="heroBtns">
-            <button class="tryon-btn" type="button" data-tryon-open data-tryon-sku="AR-101">شروع با Wayfarer واقعی</button>
+            <button class="tryon-btn" type="button" data-tryon-open data-tryon-sku="AR-101">شروع پرو مجازی</button>
             <a class="quiet" href="#collection">رفتن به قفسه</a>
           </div>
           <p class="fine">تصویر از گوشی خارج نمی‌شود. عددها تقریبی‌اند و جای معاینهٔ اپتومتریست را نمی‌گیرند.</p>
         </div>
         <figure class="heroFig">
           <img src="./site/hero.jpg" width="1200" height="896" alt="فریم مربعی مشکی، روی پیشخوان چوبی فروشگاه" />
-          <figcaption><b>نمونهٔ سبک</b><span>تصویر تزئینی است؛ تصویر دقیق محصول نیست.</span></figcaption>
+          <figcaption><b>آروین</b><span>تصویر نمونه است.</span></figcaption>
         </figure>
       </section>
 
@@ -59,10 +65,10 @@
         <div class="collectionIntro">
           <div class="sectionHead">
             <span class="eyebrow">THE FRAME EDIT · 2026</span>
-            <h2 id="collectionTitle">مدل، کد و اندازهٔ واقعی.</h2>
-            <p>از Wayfarer تا Santos و Panthère؛ هر کارت به صفحهٔ منبع محصول پیوند دارد. انتخاب کن و فریم را روی صورتت پرو کن.</p>
+            <h2 id="collectionTitle">فریم دلخواهت را پیدا کن</h2>
+            <p>برند یا جنس را انتخاب کن و مدل‌ها را روی صورتت مقایسه کن.</p>
           </div>
-          <div class="collectionAside"><span class="asideNumber">01—28</span><span>مدل‌های واقعی<br>با منبع ثبت‌شده</span></div>
+          <div class="collectionAside"><span class="asideNumber">—</span><span>مدل برای پرو</span></div>
         </div>
         <div class="brandRail" aria-label="فیلتر مدل بر اساس برند">
           <span class="railLabel">برند</span>
@@ -73,7 +79,7 @@
             <button class="brandFilter" type="button" data-brand="Cartier" aria-pressed="false">CARTIER</button>
             <button class="brandFilter" type="button" data-brand="Chrome Hearts" aria-pressed="false">CHROME HEARTS</button>
           </div>
-          <small>نام، کد و سایز به مدل واقعی ارجاع دارد؛ فریم سه‌بعدی پیش‌نمایش رویه‌ای است، نه مدل رسمی یا اسکن همان SKU. قیمت و موجودی را در منبع ببین.</small>
+          <small>تصاویر، پیش‌نمایش سه‌بعدی و تقریبی‌اند. قیمت و موجودی را در صفحهٔ منبع ببین.</small>
         </div>
         <div class="catalogTools">
           <label class="searchBox">
@@ -86,6 +92,7 @@
             <button class="filter" type="button" data-material="metal" aria-pressed="false">فلزی</button>
             <button class="filter" type="button" data-material="titanium" aria-pressed="false">تیتانیوم</button>
           </div>
+          <button type="button" class="resetFilters" id="resetFilters" hidden>پاک کردن فیلترها ×</button>
           <span class="productCount" id="productCount" aria-live="polite">در حال خواندن قفسه…</span>
         </div>
         <div class="grid" id="grid" aria-busy="true">

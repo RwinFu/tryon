@@ -55,6 +55,22 @@ function materialLabel(product) {
   return ({ acetate: "استات", metal: "فلزی", titanium: "تیتانیوم" })[product?.material] || "فریم";
 }
 
+function normalize(value) {
+  return String(value || "").trim().toLowerCase().replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15))
+    .replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/[\s-]+/g,"");
+}
+const reset = document.getElementById("resetFilters");
+reset?.addEventListener("click", () => {
+  searchInput.value = "";
+  activeBrand = activeMaterial = "all";
+  for (const button of document.querySelectorAll(".filter,.brandFilter")) {
+    const all = (button.dataset.brand || button.dataset.material) === "all";
+    button.classList.toggle("is-active", all);
+    button.setAttribute("aria-pressed", String(all));
+  }
+  applyFilters();
+  searchInput.focus({preventScroll:true});
+});
 function renderCards(items) {
   if (!grid) return;
   grid.setAttribute("aria-busy", "false");
@@ -81,11 +97,11 @@ function renderCards(items) {
         ? `<a class="sourceLink" href="${escapeHTML(source)}" target="_blank" rel="noopener noreferrer">مشاهده در ${sourceName}<span aria-hidden="true"> ↗</span></a>`
         : `<span class="sourceLink sourceMissing">منبع ثبت نشده</span>`;
       const heightNote = product.lensHSource && product.lensHSource !== "manufacturer" ? "ارتفاع عدسی تخمینی" : "ارتفاع از منبع سازنده";
-      const previewNote = product.modelAssetStatus === "procedural-preview" ? "پیش‌نمایش هندسی · نه مدل رسمی" : "مدل سه‌بعدی";
+      const previewNote = product.modelAssetStatus === "procedural-preview" ? "پیش‌نمایش تقریبی" : "مدل سه‌بعدی";
       return `<article class="pcard" data-material="${escapeHTML(product.material || "")}" data-brand="${escapeHTML(brand)}" style="--frame-color:${safeColor(colors[0]?.color)}">
         <div class="pcardTop"><span class="brandName">${escapeHTML(brand)}</span><span class="material">${materialLabel(product)}</span></div>
-        <div class="shot">${icon(product.shape)}<span class="frameMark" aria-hidden="true">${escapeHTML(sku)}</span></div>
-        <h3>${escapedName}</h3>
+        <div class="shot">${/^AR-1[0-9]{2}$/.test(id) ? `<img loading="lazy" decoding="async" src="./site/frames/${id}.webp" alt="${escapedName}">` : icon(product.shape)}<span class="frameMark" aria-hidden="true">${escapeHTML(sku)}</span></div>
+        <h3 dir="auto">${escapedName}</h3>
         <div class="modelLine" dir="ltr">${modelCode}</div>
         <div class="pcardMeta"><span class="size">${escapeHTML(size || "سایز ثبت نشده")}</span><span class="heightNote">${heightNote}</span></div>
         <div class="sourceMeta">${sourceLink}<span class="assetNote">${previewNote}</span></div>
@@ -99,12 +115,13 @@ function renderCards(items) {
 }
 
 function applyFilters() {
-  const query = (searchInput?.value || "").trim().toLocaleLowerCase("fa-IR");
+  const query = normalize(searchInput?.value);
+  reset.hidden = !query && activeMaterial === "all" && activeBrand === "all";
   const filtered = catalog.filter((product) => {
     const materialOK = activeMaterial === "all" || product.material === activeMaterial;
     const brandOK = activeBrand === "all" || product.brand === activeBrand;
     const haystack = `${product.name || ""} ${product.id || ""} ${product.sku || ""} ${product.modelCode || ""}`.toLocaleLowerCase("fa-IR");
-    return materialOK && brandOK && (!query || haystack.includes(query) || String(product.brand || "").toLocaleLowerCase("fa-IR").includes(query));
+    return materialOK && brandOK && (!query || normalize(haystack).includes(query) || normalize(product.brand).includes(query));
   });
   renderCards(filtered);
   if (countLabel) countLabel.textContent = `${number.format(filtered.length)} از ${number.format(catalog.length)} فریم`;
@@ -121,6 +138,7 @@ async function loadCatalog() {
     const products = Array.isArray(data) ? data : data.products || data.items;
     if (!Array.isArray(products) || !products.length) throw new Error("کاتالوگ خالی است");
     catalog = products;
+    document.querySelector(".asideNumber").textContent = number.format(products.length);
     applyFilters();
   } catch (error) {
     grid.setAttribute("aria-busy", "false");
@@ -216,3 +234,43 @@ window.addEventListener("resize", () => {
 }, { passive: true });
 
 void loadCatalog();
+
+// Demo basket. Keep only the selected product identifiers and display labels in this tab.
+const bag = document.getElementById("bag");
+const bagRows = document.getElementById("bagRows");
+let selections = [];
+try {
+  const saved = JSON.parse(sessionStorage.getItem("arvin.bag") || "[]");
+  if (Array.isArray(saved)) selections = saved.filter(item => item?.sku && item?.name);
+} catch { /* Private browsing can disable storage. */ }
+function showSelections() {
+  document.getElementById("bagCount").textContent = number.format(selections.length);
+  bagRows.replaceChildren();
+  if (!selections.length) bagRows.textContent = "سبد خالی است.";
+  for (const [index, item] of selections.entries()) {
+    const row = document.createElement("div");
+    const text = document.createElement("bdi");
+    text.textContent = [item.name, item.color, item.size].filter(Boolean).join(" · ");
+    const remove = document.createElement("button");
+    remove.textContent = "حذف";
+    remove.setAttribute("aria-label","حذف " + item.name);
+    remove.onclick = () => {
+      selections.splice(index, 1);
+      saveSelections();
+      (bagRows.querySelector("button") || bag.querySelector("button")).focus();
+    };
+    row.append(text,remove);
+    bagRows.append(row);
+  }
+}
+function saveSelections() {
+  try { sessionStorage.setItem("arvin.bag", JSON.stringify(selections)); } catch {}
+  showSelections();
+}
+document.getElementById("bagOpen").onclick = () => bag.showModal();
+document.addEventListener("tryon:cart", ({detail}) => {
+  const {sku, name, color, size} = detail;
+  selections.push({sku,name,color,size});
+  saveSelections();
+});
+showSelections();

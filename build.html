@@ -321,11 +321,36 @@
           border-top: 1px solid var(--line);
         }
       }
+
+      main,aside,.scroller,.grid3>* {min-width:0;min-height:0;}
+      .stageTools {position:static;align-items:center;justify-content:center;padding:8px;gap:6px;}
+      .stageTools .btn,.btnrow .btn {min-height:42px;}
+      .cut {min-width:0;}
+      .cuts {gap:6px;}
+      .cut canvas {height:clamp(50px,10vh,92px);}
+      @media(max-width:900px) {
+        body {height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;}
+        #view {flex:none;height:clamp(180px,30dvh,360px);}
+        .scroller {overflow:visible;}
+        .stageTools {font-size:12px;}
+        .stageTools .btn {flex:1;padding-inline:5px;}
+        .stageTools label {min-height:36px;}
+        .btnrow {position:sticky;bottom:0;background:var(--panel);padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:3;}
+        input,select {max-width:100%;min-width:0;}
+      }
+      main {background:radial-gradient(ellipse at 50% 30%, #f6f3eb, #9da7ad 85%);}
+      .stageTools {background:var(--panel);}
+      #emptyModel {position:absolute;top:0;inset-inline:0;bottom:215px;display:grid;align-content:center;justify-items:center;gap:12px;color:#1b2228;text-align:center;padding:10px;}
+      #emptyModel[hidden] {display:none;}
+      #emptyModel button {min-height:44px;}
+      @media(max-width:900px){#emptyModel {height:clamp(180px,30dvh,360px);bottom:auto;}}
     </style>
   </head>
   <body>
     <main>
       <canvas id="view"></canvas>
+      <div id="emptyModel"><b>برای شروع، عکس روبه‌روی عینک را انتخاب کن</b>
+        <button class="btn gold" id="startSample" type="button">امتحان با سه عکس نمونه</button></div>
       <div class="stageTools">
         <button class="btn" id="btnFront">نمای جلو</button>
         <button class="btn" id="btnSide">نمای نیمرخ</button>
@@ -376,7 +401,7 @@
           <label>نام فریم<input type="text" id="name" placeholder="مثلاً طبی اسپایدرمنی" /></label>
         </div>
         <div class="inline">
-          <button class="btn" id="btnSample">بارگذاریِ عکس‌های نمونه (همان اسپایدرمنی)</button>
+          <button class="btn" id="btnSample">بارگذاری سه عکس نمونه</button>
         </div>
 
         <h4>۳) تنظیماتِ جداسازی</h4>

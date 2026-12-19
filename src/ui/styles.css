@@ -996,3 +996,48 @@ table.scanTable td:last-child {
     transition-duration: 0.001s !important;
   }
 }
+
+.shelf, .gate, .gateCard, #gateBody { min-width:0; grid-template-columns:minmax(0,1fr); }
+.gate { padding: max(54px,env(safe-area-inset-top)) 18px max(16px,env(safe-area-inset-bottom)); }
+.gateCard { margin:auto; }
+.gateProd { max-width:100%; flex-wrap:wrap; justify-content:center; border-radius:14px; font-size:12px; }
+.gateProd b,.gateProd small,.sheet { overflow-wrap:anywhere; }
+.gateMark:has(img) { width:82%; height:clamp(68px,15dvh,136px); margin-bottom:10px; }
+.gateMark img {width:100%; height:100%; min-height:0; object-fit:contain; filter:drop-shadow(0 9px 5px #0002); }
+.gateActions .link {text-decoration:none; border:1px solid var(--vt-line); font-size:14px;}
+.gate .priv {font-size:11.5px; color:var(--vt-muted);}
+.field.scanPreview canvas {max-width:100%;height:auto;}
+.sheet {overscroll-behavior:contain;}
+.sheet:not(.open) {visibility:hidden;}
+.card:has(img), :host([theme="light"]) .card:has(img) {background:#f4efe6;}
+.card[aria-pressed="true"]:has(img) {box-shadow:inset 0 0 0 3px var(--vt-accent);}
+:host([theme="light"]) .card[aria-pressed="true"] img {filter:none;}
+@media (min-width:760px) and (min-height:521px) {
+  :host(.mode-overlay) .wrap {width:min(720px,92vw); height:min(850px,93dvh);}
+  :host(.mode-overlay) .gateCard {width:min(100%,404px);gap:15px;}
+  :host(.mode-overlay) .rail {scrollbar-width:thin; padding-bottom:9px;}
+  :host(.mode-overlay) .rail::-webkit-scrollbar {display:block; height:7px;}
+  :host(.mode-overlay) .rail::-webkit-scrollbar-thumb {background:#958c82;border-radius:8px;}
+  :host(.mode-overlay) .card {width:94px;height:60px;}
+  :host(.mode-overlay) .shelf {padding:14px 20px;}
+  :host(.mode-overlay) .prod {font-size:16px;}
+}
+@media (max-height:520px) and (min-width:560px) {
+  :host(.mode-overlay) .wrap {width:100%;height:100%;border-radius:0;flex-direction:row;}
+  :host(.mode-overlay) .shelf {width:clamp(202px,34vw,310px);max-height:100%;overflow:auto;align-content:center;align-content:safe center;}
+  :host(.mode-overlay) .shelfHead {flex-wrap:wrap;gap:4px;}
+  :host(.mode-overlay) .faceGuide {width:min(41dvh,180px);}
+  .gate {padding:12px 58px;}
+  .gateCard {gap:6px;width:100%;max-width:490px;}
+  .gateMark,.gateMark:has(img) {display:none;}
+  .gateActions {grid-template-columns:1fr 1fr;}
+  .gate .sub,.gate .priv {max-width:100%;font-size:12px;}
+  .gateProd {margin:0;}
+  .sheet {max-height:92%;}
+}
+:host([theme="light"]) .card[aria-pressed="true"]:has(img) {background:#fff;border-color:var(--vt-accent);}
+:host([theme="light"]) .fitline[data-state="warn"] {color:#925100;}
+:host([theme="light"]) .fitline[data-state="good"] {color:#176442;}
+:host([theme="light"]) .fitline[data-state="bad"] {color:#973529;}
+:host([theme="light"]) .stage .mark {color:white;text-shadow:0 1px 5px #000;}
+:host([theme="light"]) .gate .priv {color:#5d5851;}

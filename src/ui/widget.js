@@ -333,10 +333,17 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       b.title = label;
       b.setAttribute("aria-label", label);
       b.innerHTML = ICONS[p.shape] || ICONS.square;
+      if (this.cfg.catalogImages && /^AR-1[0-9]{2}$/.test(p.id)) {
+        const image = new Image();
+        image.alt = "";
+        image.decoding = "async";
+        image.onload = () => b.replaceChildren(image);
+        image.src = this.cfg.catalogImages + p.id + ".webp";
+      }
       rail.appendChild(b);
       return b;
     });
-    if (this.cfg.features.thumbnails) this.makeThumbs();
+    if (this.cfg.features.thumbnails && !this.cfg.catalogImages && this.products.length > 1) this.makeThumbs();
   }
 
   /** تامبنیل‌ها از همان هندسهٔ سه‌بعدی رندر می‌شوند → فروشگاه لازم نیست عکس محصول آپلود کند */
@@ -348,11 +355,13 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       );
       if (this.dead || document.hidden || !this.products?.length) return;
       const count = Math.min(8, this.products.length);
+      const cards = this.cards;
       const urls = await renderThumbnails(this.products.slice(0, count), {
         THREE,
         size: 160,
         quality: this.cfg.quality === "lite" ? "lite" : "high",
       });
+      if (this.cards !== cards || this.dead) return;
       this.cards.slice(0, count).forEach((card, index) => {
         if (!urls[index]) return;
         const image = new Image();
@@ -462,6 +471,16 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       ? `${new Intl.NumberFormat(this.lang === "fa" ? "fa-IR" : "en-US").format(price)}<small> ${esc(p.currency || t(this.lang, "toman"))}</small>`
       : esc(p.size || "");
     this.setFitLine();
+    const mark = this.root.querySelector(".gateMark");
+    if (mark && this.cfg.catalogImages) {
+      mark.innerHTML = ICONS[p.shape] || ICONS.square;
+      if (/^AR-1[0-9]{2}$/.test(p.id)) {
+        const img = new Image();
+        img.alt = "";
+        img.onload = () => { if (this.product === p) mark.replaceChildren(img); };
+        img.src = this.cfg.catalogImages + p.id + ".webp";
+      }
+    }
     const gp = this.$("gateProduct");
     if (gp) {
       gp.hidden = false;
@@ -1139,6 +1158,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     });
     this.onVisibilityChange = () => {
       if (document.hidden && this.state === "live") {
+        this.clearScanFit();
         this.wasLive = true;
         this.state = "paused";
         this.stopLoop();
@@ -1149,7 +1169,23 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       }
     };
     this.onGlobalKeydown = (event) => {
-      if (event.key === "Escape" && this.cfg.mode === "overlay" && !this.hidden) this.close();
+      if (this.hidden || this.cfg.mode !== "overlay") return;
+      const sheetOpen = this.el.sheet?.classList.contains("open");
+      if (event.key === "Escape") {
+        if (sheetOpen) this.openSheet(false);
+        else this.close();
+      }
+      if (event.key !== "Tab") return;
+      const scope = sheetOpen ? this.el.sheet : this.root;
+      const nodes = [...scope.querySelectorAll("button, input, a[href], [tabindex='0']")]
+        .filter(el => !el.disabled && el.getClientRects().length &&
+          (!el.closest(".sheet") || sheetOpen) &&
+          (this.el.gate.hidden || el.closest(".gate") || el.id === "close"));
+      if (!nodes.length) return;
+      const i = nodes.indexOf(this.root.activeElement);
+      event.preventDefault();
+      nodes[i < 0 ? 0 : (i + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length].focus();
+
     };
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     window.addEventListener("keydown", this.onGlobalKeydown);
@@ -1173,6 +1209,11 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const open = force !== undefined ? force : !s.classList.contains("open");
     s.classList.toggle("open", open);
     if (open) this.renderFitSheet();
+    else if (this.faceScan?.active) {
+      this.faceScan.cancel();
+      this.scan.stop();
+      this.el.stage.classList.remove("scanning");
+    }
     return open;
   }
 
@@ -1449,7 +1490,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const item = {
       id: p.id,
       sku: p.sku || p.id,
-      name: p.name,
+      name: this.product.name || p.name,
       color: this.variants?.[this.variant]?.name,
       price: p.price,
       size: p.size,
@@ -1460,14 +1501,14 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const mode = this.cfg.cart.mode;
     if (mode === "whatsapp" && this.cfg.brand.whatsapp) {
       const txt = t(this.cfg.lang, "waText", {
-        name: p.name,
+        name: this.product.name || p.name,
         color: item.color ? ` ${t(this.cfg.lang, "inColor")} ${item.color}` : "",
         price: p.price ? ` ${p.price ? new Intl.NumberFormat(this.lang === "fa" ? "fa-IR" : "en-US").format(p.price) : ""} ${p.currency || t(this.cfg.lang, "toman")}` : "",
       });
       open(`https://wa.me/${this.cfg.brand.whatsapp}?text=${encodeURIComponent(txt)}`, "_blank");
     } else if (mode === "link" && p.url && typeof window !== "undefined") window.location.href = p.url;
     else if (this.cfg.cart.add) this.cfg.cart.add(item);
-    else this.toast(t(this.cfg.lang, "cartAdded", { name: p.name }));
+    else this.toast(t(this.cfg.lang, "cartAdded", { name: item.name }));
   }
 
   toast(msg) {

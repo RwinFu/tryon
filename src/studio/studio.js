@@ -580,8 +580,7 @@ function applyPhotoResult(r) {
   state.yaw = -0.16;
   state.pitch = 0.1;
   state.dist = 1.02;
-  state.turn = false;
-  if ($("#toggleTurn")) $("#toggleTurn").checked = false;
+  setTurning(false);
   buildControls();
   rebuild();
   return { shape, look };
@@ -751,43 +750,61 @@ function updateFront() {
   $("#refWrap").hidden = false;
 };
 
-$("#toggleTurn").onchange = (e) => (state.turn = e.target.checked);
+function setTurning(turn) {
+  state.turn = turn;
+  $("#toggleTurn").checked = turn;
+  $("#viewTurn").textContent = turn ? "توقف چرخش" : "چرخش خودکار";
+}
+function setView(yaw) {
+  setTurning(false);
+  state.yaw = yaw;
+  state.pitch = 0;
+  state.dist = 1.08;
+}
+$("#viewFront").onclick = () => setView(0);
+$("#viewSide").onclick = () => setView(Math.PI / 2);
+$("#viewTurn").onclick = () => setTurning(!state.turn);
+$("#toggleTurn").onchange = (e) => setTurning(e.target.checked);
 $("#toggleGround").onchange = (e) => (ground.visible = e.target.checked);
 $("#bg").oninput = (e) => {
   state.bg = e.target.value;
   document.body.style.setProperty("--bg", state.bg);
 };
 canvas.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || e.button !== 0) return;
   const x0 = e.clientX,
     y0 = e.clientY,
     yaw0 = state.yaw,
     p0 = state.pitch;
-  state.turn = false;
-  $("#toggleTurn").checked = false;
   const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (state.turn) setTurning(false);
     state.yaw = yaw0 + (ev.clientX - x0) / 180;
     state.pitch = Math.max(-1.2, Math.min(1.2, p0 - (ev.clientY - y0) / 260));
   };
-  const up = () => {
+  const up = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    window.removeEventListener("pointercancel", up);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   state.dist = Math.max(0.62, Math.min(2.4, state.dist + e.deltaY / 900));
 });
 addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target?.closest?.("button,summary,virtual-tryon")) return;
   const tag = e.target && e.target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
   if (e.key.toLowerCase() === "g") $("#btnGlb").click();
   if (e.key.toLowerCase() === "j") $("#btnJson").click();
   if (e.key === " ") {
     e.preventDefault();
-    state.turn = !state.turn;
-    $("#toggleTurn").checked = state.turn;
+    setTurning(!state.turn);
   }
 });
 
@@ -930,6 +947,7 @@ function runKit() {
   rebuildNow();
   $("#kitOut").innerHTML = kitReportHtml(kit);
   bindKitFixes(kit);
+  if (matchMedia("(max-width: 900px) and (min-height: 521px)").matches) canvas.scrollIntoView({block:"start"});
   toast("مدل از عکس ساخته شد");
 }
 function bindKitFixes(kit) {

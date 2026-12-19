@@ -54,6 +54,7 @@ const ground = new THREE.Mesh(
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -78;
+ground.visible = false;
 scene.add(ground);
 
 let obj = null;
@@ -82,6 +83,7 @@ function frameCam() {
 }
 function loop() {
   requestAnimationFrame(loop);
+  if (!state.kit || document.hidden || document.querySelector("virtual-tryon:not([hidden])")) return;
   if (state.turn) {
     state.cam.yaw += 0.0055;
     frameCam();
@@ -150,6 +152,11 @@ function wireDrop(dropSel, fileSel, key) {
       toast("خطا در خواندن عکس: " + e.message);
     }
   };
+  drop.tabIndex = 0;
+  drop.setAttribute("role","button");
+  drop.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
+  };
   drop.onclick = () => input.click();
   input.onchange = () => { load(input.files?.[0]); input.value = ""; };
   drop.addEventListener("dragover", (e) => {
@@ -188,6 +195,7 @@ async function urlToImageData(src) {
   ctx.drawImage(img, 0, 0, cv.width, cv.height);
   return ctx.getImageData(0, 0, cv.width, cv.height);
 }
+$("#startSample").onclick = () => $("#btnSample").click();
 $("#btnSample").onclick = async () => {
   try {
     for (const [key, src] of Object.entries(SAMPLES)) {
@@ -226,6 +234,10 @@ async function run() {
   if (!state.photos.front) return;
   const token = ++runToken;
   state.kit = null;
+  $("#emptyModel").hidden = false;
+  renderer.clear();
+  $("#fixes").replaceChildren();
+  for (const cut of document.querySelectorAll(".cut canvas")) cut.getContext("2d").clearRect(0,0,cut.width,cut.height);
   for (const btn of ["#btnTryOn", "#btnJson", "#btnPng", "#btnGlb", "#btnSave"]) $(btn).disabled = true;
   step(1);
   await new Promise((r) => setTimeout(r, 0)); // نفس کشیدنِ UI
@@ -250,6 +262,7 @@ async function run() {
     toast("ساخت ناموفق: " + (kit.reason || "؟"));
     return;
   }
+  $("#emptyModel").hidden = true;
   state.kit = kit;
   state.product = kit.product;
   showCuts(kit);
@@ -269,7 +282,7 @@ function drawCut(canvasSel, image) {
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
   if (!image) return;
-  const k = Math.min(cv.width / image.width, cv.height / image.height);
+  const k = Math.min(600 / image.width, 240 / image.height, 1);
   const w = Math.max(1, Math.round(image.width * k)),
     h = Math.max(1, Math.round(image.height * k));
   cv.width = w;
@@ -509,7 +522,7 @@ $("#btnTryOn").onclick = async () => {
         mode: "overlay",
         lang: "fa",
         products: [product],
-        deepLink: false, features: { cart: false },
+        deepLink: false, features: { cart: false, faceScan: true },
         baseURL: new URL("./", location.href).href.replace(/\/$/, ""),
         brand: { name: "فریم ساخته‌شده از عکس" },
       });

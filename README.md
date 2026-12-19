@@ -89,7 +89,7 @@ npm run dev       # سرور محلی روی :8080 (دمو + استودیو)
 npm run bake      # assets/frames/*.glb (خروجی تولیدی؛ در گیت نمی‌آید)
 npm run size      # اندازهٔ خام/gzip/brotli فایل‌های نهایی
 npx playwright install --with-deps chromium
-npm run test:browser  # ۸ تست مرورگر: WebGL + MediaPipe واقعی، عکس/ویدیو، استودیو، اسکن حرفه‌ای و GLB
+npm run test:browser  # ۱۰ تست مرورگر: WebGL + MediaPipe واقعی، عکس/ویدیو، استودیو، اسکن حرفه‌ای و GLB
 ```
 
 قاعدهٔ کاری: `src/ui/styles.css` و `src/**` منبع‌اند؛ `dist/` و `src/ui/styles.gen.js`
