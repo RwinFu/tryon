@@ -98,7 +98,7 @@ export function createFrameObject(THREE, product, opts = {}) {
   // بافت‌های عکسی (خطِ تولیدِ kit.js): روی هندسهٔ واقعی می‌نشینند، پس از نیمرخ هم درست‌اند.
   let decalMeshes = [];
   if (product.decals && (product.decals.front || product.decals.templeL || product.decals.templeR)) {
-    decalMeshes = buildDecals(THREE, product.decals, { paths, spec, quality, meta });
+    decalMeshes = buildDecals(THREE, product.decals, { paths, spec, quality, meta, onTexture: opts.onTexture });
     for (const m of decalMeshes) group.add(m);
   }
 
@@ -149,7 +149,7 @@ export function createFrameObject(THREE, product, opts = {}) {
         translucent: product2.translucent ?? spec.translucent,
       });
       for (const m of group.children) {
-        if (!m.isMesh || m.name === "occluder") continue;
+        if (!m.isMesh || m.name === "occluder" || decalMeshes.includes(m)) continue;
         const role = m.name;
         const mat = next[role] || next.frame;
         m.material = mat;

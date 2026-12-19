@@ -4,7 +4,6 @@
  */
 
 import { createFrameObject } from "../frame/index.js";
-import { buildFrame } from "../frame/geometry.js";
 import { buildStudioEnvironment } from "../frame/materials.js";
 import { createHeadOccluder, applyHeadOccluder, headOccluderParams } from "./occluder.js";
 import { applyQ } from "./tracking.js";
@@ -134,11 +133,7 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.applyCamera();
-    // تکسچر دوربین را هم resize کن
-    if (this._cameraCanvas) {
-      this._cameraCanvas.width = w;
-      this._cameraCanvas.height = h;
-    }
+    // updateBackground disposes and replaces the texture when dimensions change.
     return true;
   }
 
@@ -227,15 +222,16 @@ export class Stage {
     this.disposeFrame();
     const THREE = this.THREE;
     const spec = product.spec || product;
-    const obj = createFrameObject(THREE, { ...spec, ...pick(product, ["finish","color","lens","metalTint","metalColor","accentColor","translucent"]) }, {
+    const obj = createFrameObject(THREE, { ...product, spec }, {
       quality: quality || this.quality,
       envIntensity: envIntensity ?? 1,
+      onTexture: () => { if (this.frame === obj) this.onTexture?.(); },
       occluder: true,
       vertexDistance: this.opts.vertexDistance,
     });
     this.frame = obj;
     this.group.add(obj.group);
-    this.shadowPath = buildFrame(spec, { origin: this.frame?.group?.userData?.origin }).meta.silhouette;
+    this.shadowPath = obj.group.userData.meta.silhouette.filter(({ name }) => /^(rim|lowrim|brow|bridge|topbar)/.test(name));
     this.frameMeta = obj.group.userData.meta;
     this.onFrame?.(this.frameMeta);
     return obj;
@@ -251,6 +247,8 @@ export class Stage {
   disposeFrame() {
     this._token = (this._token || 0) + 1;
     this.pending = null;
+    this.seat = null;
+    this.shadowPath = [];
     if (!this.frame) return;
     this.group.remove(this.frame.group);
     this.frame.dispose();
@@ -291,7 +289,8 @@ export class Stage {
       1,
       m.tint[2] * 0.85 + clamp(b / n / (g / n || 1), 0.8, 1.25) * 0.15,
     ];
-    m.dir = [clamp((right - left) / (right + left || 1), -0.7, 0.7), clamp((top - bot) / (top + bot || 1), -0.7, 0.7)];
+    const blend = (v, i) => m.dir[i] * 0.65 + clamp(v, -0.7, 0.7) * 0.35;
+    m.dir = [blend((right - left) / (right + left || 1), 0), blend((top - bot) / (top + bot || 1), 1)];
     this.renderer.toneMappingExposure = m.exp;
     const tint = new this.THREE.Color().setRGB(m.tint[0], 1, m.tint[2], this.THREE.SRGBColorSpace || undefined);
     this.key.color = tint;
@@ -396,7 +395,9 @@ export class Stage {
     // مسیرِ نو: آفستِ نشستن (پل/بالشتک روی بینی) یک‌بار از هندسهٔ خودِ فریم و
     // مدلِ کاملِ صورت حساب می‌شود، سپس با چرخش/مقیاسِ همان pose به صحنه می‌آید.
     // مسیرِ قدیمی (اصلاحِ سادهٔ پل) فقط بازگشتِ امن است.
-    const seat = this.seatFor(pose);
+    // A vendor GLB has no procedural bridge anchors. Respect its own
+    // normalized front plane, offset and physical width.
+    const seat = this.frameMeta?.source === "glb" ? null : this.seatFor(pose);
     if (seat) {
       g.position.set(seat.x, seat.y, seat.z);
       g.scale.setScalar(seat.scale * this.tryOnZoom);
@@ -427,38 +428,34 @@ export class Stage {
 
   // ─── سایه تماسی ───
   drawContactShadow(ctx, pose, { opacity = 0.1, blur = 2.8, offset } = {}) {
-    if (!this.shadowPath || !pose || ctx.__noShadow) return false;
-    // جهت سایه از نور تخمینی محیط و yaw صورت می‌آید؛ سایهٔ ثابت هنگام نیم‌رخ
-    // مثل برچسب دیده می‌شود. دامنه عمداً کوچک است چون فریم تقریباً روی پوست است.
-    const front = pose.front || [0, 0, 1];
-    const light = this.match?.dir || [-0.3, 0.6];
-    offset ||= [clamp(-light[0] * 2.2 + front[0] * 1.4, -4, 4), clamp(2.2 + light[1] * 1.8, 0.8, 4.5)];
+    const g = this.frame?.group;
+    if (!this.shadowPath?.length || !pose || !g?.visible || ctx.__noShadow) return false;
+    // Use exactly the visible frame transform, including manual zoom.
+    const q = g.quaternion.toArray();
+    const s = g.scale.x;
+    const { x: px, y: py, z: pz } = g.position;
+    const projected = s * this.camZ / Math.max(20, this.camZ - pz);
+    const unit = clamp(projected / 2, 0.45, 2.4);
+    const light = this.match.dir;
+    offset ||= [(-light[0] * 2.2 + (pose.front?.[0] || 0) * 1.4) * unit, (2.2 + light[1] * 1.8) * unit];
     const W = this.W, H = this.H;
     const cv = this._shCv || (this._shCv = document.createElement("canvas"));
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const ratio = this.quality === "lite" ? 0.5 : 1;
+    const w = Math.ceil(W * ratio), h = Math.ceil(H * ratio);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const c = cv.getContext("2d");
-    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.setTransform(w / W, 0, 0, h / H, 0, 0);
     c.clearRect(0, 0, W, H);
     c.lineCap = "round"; c.lineJoin = "round";
     c.strokeStyle = `rgba(12,8,6,${opacity})`;
-    c.filter = `blur(${blur}px)`;
-    // سایه باید دقیقاً از همان جای فریم بیاید؛ اگر نشستنِ نو حساب شده باشد،
-    // همان مبدأ/مقیاس/چرخش استفاده می‌شود تا سایه یک‌پیکسل هم جدا نیفتد.
-    const seated = this.seat;
-    const q = seated ? seated.q : pose.q;
-    const s = seated ? seated.scale : pose.scale;
-    const k = (this.camZ - pose.z) / this.camZ;
-    const px = seated ? seated.x : (pose.x - W / 2) * k;
-    const py = seated ? seated.y : (H / 2 - pose.y) * k;
-    const pz = seated ? seated.z : pose.z;
-    const strokes = this.shadowPath.filter((stroke) => /^(rim|brow|bridge|topbar)/.test(stroke.name || ""));
-    for (const stroke of strokes) {
-      // سایه باید تماس فریم با پوست را القا کند، نه یک نسخهٔ قهوه‌ای و ضخیم
-      // از خود rim؛ در موبایل ضریب قبلی پایین عدسی را دو بار نمایش می‌داد.
-      c.lineWidth = Math.max(0.8, Math.min(4.5, stroke.sw * s * 0.72));
+    for (const stroke of this.shadowPath) {
+      const contact = stroke.name.startsWith("bridge");
+      const fall = contact ? 0.4 : 1;
+      c.filter = `blur(${blur * unit * ratio * (contact ? 0.55 : 1)}px)`;
+      c.lineWidth = clamp(stroke.sw * projected * 0.72, 0.65, 4.5 * unit);
       c.beginPath();
       let started = false;
-      for (let i = 0; i < stroke.path.length; i++) {
+      for (let i = 0; i < stroke.path.length; i += ratio === 1 || contact ? 1 : 2) {
         const p = stroke.path[i];
         if (!p) continue;
         const r = applyQ(q, [p.x * s, p.y * s, p.z * s]);
@@ -466,22 +463,27 @@ export class Stage {
         const depth = this.camZ - wp[2];
         if (depth < 20) continue;
         const f = this.camZ / depth;
-        const sx = W / 2 + wp[0] * f + offset[0];
-        const sy = H / 2 - wp[1] * f + offset[1];
+        const sx = W / 2 + wp[0] * f + offset[0] * fall;
+        const sy = H / 2 - wp[1] * f + offset[1] * fall;
         if (!started) { c.moveTo(sx, sy); started = true; } else c.lineTo(sx, sy);
       }
       started && c.stroke();
     }
     c.filter = "none";
-    // سایهٔ تماس پل/پد روی دو سوی بینی؛ کوتاه و نرم تا روی پوست طبیعی بماند.
-    const noseX = pose.nose?.x ?? pose.x, noseY = pose.nose?.y ?? pose.y;
-    c.save();
-    c.filter = `blur(${Math.max(2, blur * 0.7)}px)`;
-    c.fillStyle = `rgba(18,11,8,${opacity * 0.52})`;
-    c.beginPath();
-    c.ellipse(noseX + offset[0], noseY + Math.max(2, offset[1]), Math.max(4, pose.iris * 0.13), Math.max(2, pose.iris * 0.045), 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
+    // Clip to the actual face outline so neither rim shades the background.
+    if (pose.landmarkPx && pose.landmarks?.length >= 468) {
+      const oval = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109,4];
+      const hull = convexHull(oval.map(i => pose.landmarkPx(i)));
+      c.save();
+      c.globalCompositeOperation = "destination-in";
+      c.filter = `blur(${1.5 * unit * ratio}px)`;
+      c.fillStyle = "#000";
+      c.beginPath();
+      hull.forEach(({x, y}, i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
     const faceR = Math.max(30, pose.faceW * 0.52), cx = (pose.eyes.l.x + pose.eyes.r.x) / 2, cy = pose.nose.y + faceR * 0.42;
     const grad = c.createRadialGradient(cx, cy - faceR * 0.35, faceR * 0.15, cx, cy, faceR * 1.5);
     c.globalCompositeOperation = "destination-in";
@@ -502,8 +504,8 @@ export class Stage {
    * بخشی از ویدیوی واقعی بینی را روی GL برمی‌گرداند. در نیم‌رخ، بینی باید لنز
    * دورتر را بپوشاند؛ depth-only head برای دسته‌هاست و به جلوی عدسی نمی‌رسد.
    */
-  drawFaceOcclusion(ctx, pose) {
-    if (!ctx || !pose?.landmarkPx || !this.video || !this.W || !this.H) return false;
+  drawFaceOcclusion(ctx, pose, source = this.video) {
+    if (!ctx || !pose?.landmarkPx || !source || !this.W || !this.H) return false;
     const pts = faceOcclusionPolygon(pose);
     if (!pts) return false;
     ctx.save();
@@ -514,7 +516,7 @@ export class Stage {
     ctx.closePath();
     ctx.clip();
     ctx.filter = "blur(0.45px)";
-    try { ctx.drawImage(this.video, 0, 0, this.W, this.H); } catch { ctx.restore(); return false; }
+    try { ctx.drawImage(source, 0, 0, this.W, this.H); } catch { ctx.restore(); return false; }
     ctx.restore();
     return true;
   }

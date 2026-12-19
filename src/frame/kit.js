@@ -554,7 +554,7 @@ export function buildFrameKit(photos = {}, opts = {}) {
     finish,
     color,
     lens,
-    spec: stripPaths(spec),
+    spec: { ...spec },
     decals: {
       front: `assets/frames/${id}-front.png`,
       templeL: templeParts.left ? `assets/frames/${id}-temple-L.png` : null,
@@ -600,13 +600,6 @@ export function buildFrameKit(photos = {}, opts = {}) {
       },
     },
   };
-}
-
-/** spec بدونِ مسیرهای سنگین (برای JSON) */
-function stripPaths(spec) {
-  const out = { ...spec };
-  for (const k of ["lensPath", "lensPathR", "lensPathL"]) delete out[k];
-  return out;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -690,9 +683,11 @@ export function applyFix(kit, patch) {
       d.dyMm = round(d.dyMm * k, 2);
     }
   }
+  if (patch.lensW != null && oldLensW > 0) spec.lensH = round(spec.lensH * spec.lensW / oldLensW, 1);
   kit.spec = spec;
   if (kit.product) {
-    kit.product.spec = stripPaths(spec);
+    kit.product.spec = { ...spec };
+    kit.product.lensH = spec.lensH;
     kit.product.size = `${Math.round(spec.lensW)}□${Math.round(spec.dbn)}-${Math.round(spec.templeLen)}`;
     for (const k of ["material", "finish", "color"]) if (spec[k] != null) kit.product[k] = spec[k];
   }

@@ -6,6 +6,7 @@
  * هیچ داده‌ای از مرورگر بیرون نمی‌رود؛ خروجی‌ها با لینکِ Blob دانلود می‌شوند.
  */
 
+import { newFrameId, saveFrame, savedFrames, portableDecals } from "./library.js";
 import * as THREE from "three";
 import { createFrameObject, clearFrameCache } from "../frame/index.js";
 import { buildFrameKit, applyFix, kitFixes } from "../frame/kit.js";
@@ -20,6 +21,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const state = {
   photos: { front: null, templeR: null, templeL: null },
   kit: null,
+  id: newFrameId(),
   product: null,
   cam: { yaw: -0.5, pitch: 0.16, dist: 1.2 },
   turn: true,
@@ -127,7 +129,7 @@ function fileToImageData(file) {
       res(ctx.getImageData(0, 0, w, h));
       URL.revokeObjectURL(img.src);
     };
-    img.onerror = () => rej(new Error("تصویر باز نشد"));
+    img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error("تصویر باز نشد")); };
     img.src = URL.createObjectURL(file);
   });
 }
@@ -139,6 +141,7 @@ function wireDrop(dropSel, fileSel, key) {
     if (!file) return;
     try {
       const data = await fileToImageData(file);
+      if (key === "front") state.id = newFrameId();
       state.photos[key] = data;
       drop.classList.add("over");
       drop.querySelector("b").textContent = "✓ " + drop.querySelector("b").textContent.replace(/^✓\s*/, "");
@@ -148,7 +151,7 @@ function wireDrop(dropSel, fileSel, key) {
     }
   };
   drop.onclick = () => input.click();
-  input.onchange = () => load(input.files?.[0]);
+  input.onchange = () => { load(input.files?.[0]); input.value = ""; };
   drop.addEventListener("dragover", (e) => {
     e.preventDefault();
     drop.classList.add("over");
@@ -188,10 +191,11 @@ async function urlToImageData(src) {
 $("#btnSample").onclick = async () => {
   try {
     for (const [key, src] of Object.entries(SAMPLES)) {
-      state.photos[key] = await urlToImageData(new URL("../" + src, location.href).href);
+      state.photos[key] = await urlToImageData(new URL(src, location.href).href);
       const drop = $(key === "front" ? "#dropFront" : key === "templeR" ? "#dropTR" : "#dropTL");
       drop.classList.add("over");
     }
+    state.id = newFrameId();
     $("#name").value = "طبی اسپایدرمنی";
     $("#lensW").value = 52;
     toast("نمونه‌ها بارگذاری شد");
@@ -205,6 +209,7 @@ $("#btnSample").onclick = async () => {
 function opts() {
   const tol = +$("#tol").value;
   return {
+    id: state.id,
     lensW: +$("#lensW").value || undefined,
     dbn: +$("#dbn").value || undefined,
     templeLen: +$("#templeLen").value || undefined,
@@ -220,6 +225,8 @@ let runToken = 0;
 async function run() {
   if (!state.photos.front) return;
   const token = ++runToken;
+  state.kit = null;
+  for (const btn of ["#btnTryOn", "#btnJson", "#btnPng", "#btnGlb", "#btnSave"]) $(btn).disabled = true;
   step(1);
   await new Promise((r) => setTimeout(r, 0)); // نفس کشیدنِ UI
   if (token !== runToken) return;
@@ -232,7 +239,6 @@ async function run() {
     return;
   }
   if (token !== runToken) return;
-  state.kit = kit;
   step(3);
   if (!kit.ok) {
     $("#report").innerHTML = `<div class="qa">${kit.qa
@@ -244,6 +250,7 @@ async function run() {
     toast("ساخت ناموفق: " + (kit.reason || "؟"));
     return;
   }
+  state.kit = kit;
   state.product = kit.product;
   showCuts(kit);
   renderReport(kit);
@@ -439,10 +446,15 @@ function pngOf(image) {
   });
 }
 
+function exportProduct() {
+  const { product, spec, decals } = state.kit;
+  const sku = $("#sku").value.trim() || product.id;
+  return { ...product, id: sku, sku, spec, decals: state.showDecals ? portableDecals(decals) : null };
+}
+
 $("#btnJson").onclick = () => {
   if (!state.kit) return;
-  const out = { ...state.kit.product, spec: { ...state.kit.spec } };
-  for (const k of ["lensPath", "lensPathR", "lensPathL"]) delete out.spec[k];
+  const out = exportProduct();
   download((state.kit.product.id || "frame") + ".json", JSON.stringify(out, null, 2), "application/json");
   toast("JSON فریم دانلود شد");
 };
@@ -473,19 +485,16 @@ $("#btnGlb").onclick = () => {
   downloadBlob(`${state.kit.product.id}.glb`, new Blob([bytes], { type: "model/gltf-binary" }));
   toast("GLB آماده شد · " + (bytes.length / 1024).toFixed(0) + "KB");
 };
-$("#btnSave").onclick = async () => {
+$("#btnSave").onclick = () => {
   if (!state.kit) return;
-  const p = { ...state.kit.product, spec: { ...state.kit.spec } };
-  for (const k of ["lensPath", "lensPathR", "lensPathL"]) delete p.spec[k];
-  const list = JSON.parse(localStorage.getItem("vt.custom") || "[]");
-  list.unshift(p);
-  localStorage.setItem("vt.custom", JSON.stringify(list.slice(0, 60)));
   try {
-    await navigator.clipboard?.writeText(JSON.stringify(p, null, 2));
-  } catch (e) {
-    void e;
+    const p = exportProduct();
+    if (savedFrames().some(item => item.id === p.id) && !confirm("مدل " + p.id + " جایگزین شود؟")) return;
+    saveFrame(p);
+    toast("مدل در فهرست پرو در استودیو ذخیره شد.");
+  } catch {
+    toast("ذخیره نشد. از خروجی JSON فریم استفاده کنید.");
   }
-  toast("به کاتالوگ محلی اضافه شد و JSON کپی شد");
 };
 
 let tryOnPreview = null;
@@ -500,7 +509,7 @@ $("#btnTryOn").onclick = async () => {
         mode: "overlay",
         lang: "fa",
         products: [product],
-        deepLink: false,
+        deepLink: false, features: { cart: false },
         baseURL: new URL("./", location.href).href.replace(/\/$/, ""),
         brand: { name: "فریم ساخته‌شده از عکس" },
       });
@@ -510,5 +519,5 @@ $("#btnTryOn").onclick = async () => {
   }
 };
 
-/* پیوند از استودیو: ?load=vt.custom آخرین فریمِ سفارشی */
+
 void clamp;

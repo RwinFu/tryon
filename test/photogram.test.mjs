@@ -161,9 +161,12 @@ test("عکس گوشیِ تمام‌رخ: خط عدسی از داخل عکس و �
 });
 
 test("عکس کجِ گوشی: زاویهٔ تراز و اندازه‌ها پس از چرخش", () => {
-  for (const tilt of [4, -7]) {
+  for (const tilt of [4, -7, 18, -16]) {
     const r = frameFromImage(phonePhoto({ tilt }), { lensW: 52 });
     assert.equal(r.ok, true, "رد شد: " + r.reason);
+    assert.ok(Math.abs(r.lensH - 130 * MM) < 1.5, "height after deskew: " + r.lensH);
+    const centers = r.notes.lensCenters;
+    assert.ok(Math.abs(centers.left.y - centers.right.y) < 3);
     assert.ok(Math.abs(r.deskewDeg - tilt) < 0.6, "زاویهٔ تراز " + tilt + " ⇒ " + r.deskewDeg);
     assert.ok(Math.abs(r.lensW - 52) < 1.6, "عرض عدسی در تیلت " + tilt + ": " + r.lensW);
     assert.ok(Math.abs(r.dbn - 44 * MM) < 1.6, "پل در تیلت " + tilt + ": " + r.dbn);
@@ -212,4 +215,20 @@ test("closeMask حلقهٔ نازک را می‌بندد بی‌آنکه فری�
   const after = count(copy);
   assert.ok(after >= before, "بستنِ حفره نباید جوهر کم کند");
   assert.ok(after - before < before * 0.28, "رشدِ بیش از حد: " + (after - before) / before);
+});
+
+test("printed bridge changes spacing without stretching either lens", () => {
+  const img = phonePhoto({});
+  const a = frameFromImage(img, { lensW: 52 });
+  const b = frameFromImage(img, { lensW: 52, dbn: 19 });
+  assert.equal(b.dbn, 19);
+  assert.deepEqual(a.lensPathL, b.lensPathL);
+  assert.deepEqual(a.lensPathR, b.lensPathR);
+});
+
+test("reject the temple-only sample as a front photo", async () => {
+  const { default: sharp } = await import("sharp");
+  const { data, info } = await sharp("assets/samples/arvin-temple-v1.png").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const r = frameFromImage({ width: info.width, height: info.height, data });
+  assert.equal(r.ok, false);
 });

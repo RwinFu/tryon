@@ -30,6 +30,9 @@
     "assets",
     "products.json",
     "studio.html",
+    "build.html",
+    "site/fonts.css",
+    "site/fonts",
     "docs",
     "MODEL-LICENSES.txt",
     "README.md"

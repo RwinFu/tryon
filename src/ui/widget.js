@@ -104,6 +104,7 @@ export class VirtualTryOn extends Native {
     const panel = !!(f.fitSheet || f.faceScan);
     this.root.innerHTML = `<style>${cssText}</style>
 <div class="wrap stage-wrap">
+  ${c.mode === "overlay" ? `<button class="ghost" id="close" type="button" aria-label="${L("close")}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>` : ""}
   <div class="stage" part="stage">
     <canvas id="cv"></canvas>
     <canvas id="sh" style="mix-blend-mode:multiply"></canvas>
@@ -113,7 +114,6 @@ export class VirtualTryOn extends Native {
     <div class="faceGuide" aria-hidden="true"><span></span></div>
     <div class="scanline"></div>
     <div class="bar">
-      ${c.mode === "overlay" ? `<button class="ghost" id="close" type="button" aria-label="${L("close")}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>` : ""}
       <button class="ghost wide" id="camReturn" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5h3.2L8.4 6h7.2l1.7 2.5h3.2v10H3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>${L("liveCam")}</span></button>
       <span class="mark" id="mark"></span>
     </div>
@@ -791,12 +791,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       }
       this.stage.place(pose);
       this.ctx.sh.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
-      if (this.cfg.features.contactShadow && this.quality !== "lite") {
-        const c = this.ctx.sh;
-        c.setTransform(1, 0, 0, 1, 0, 0);
-        c.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
-        this.stage.drawContactShadow(c, pose);
-      }
+      if (this.cfg.features.contactShadow) this.stage.drawContactShadow(this.ctx.sh, pose);
       this.stage.updateBackground(this.el.cv, this.el.sh);
       this.stage.render();
       // لایهٔ واقعی صورت بالای GL: در نیم‌رخ بینی لنز دورتر را می‌پوشاند و
@@ -804,10 +799,12 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.ctx.oc.clearRect(0, 0, this.el.oc.width, this.el.oc.height);
       this.stage.drawFaceOcclusion(this.ctx.oc, pose);
       if (this.cfg.features.hairLayer && this.hairCv?.width) this.stage.drawHairLayer(this.ctx.oc, this.hairCv);
-      this.collect(pose);
+      if (!tr.missStreak) this.collect(pose);
       this.maybeHint(pose);
     } else {
       this.el.stage.classList.remove("tracked");
+      this.pose = null;
+      this.samples = [];
       this.stage.hide();
       this.stage.renderer.clear();
       this.ctx.sh.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
@@ -1270,7 +1267,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     x.fillRect(0, 0, W, H);
     for (const src of [this.el.cv, this.el.sh, this.el.gl, this.el.oc]) {
       x.save();
-      if (!this.tracker?.photoMode) {
+      if (!this.tracker?.photoMode && this.tracker?.camera?.isMirrored !== false) {
         x.translate(W, 0);
         x.scale(-1, 1);
       }
@@ -1344,6 +1341,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       if (this.dead) return false;
       this.tracker.stopCamera();
       this.THREE = this.THREE || THREE;
+      this.quality ||= this.pickQuality();
       this.stage ||= new Stage({
         canvas: this.el.gl, THREE: this.THREE, quality: this.quality || "high",
         vertexDistance: this.cfg.tracking.vertexDistance,
@@ -1363,7 +1361,9 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.booted = true;
       this.stage.resize(r.canvas.width, r.canvas.height);
       this.stage.buildEnv();
-      this.stage.onFrame = () => this.renderPhoto();
+      if (this.cfg.features.lightMatch) this.stage.matchLight(this.el.cv);
+      this.stage.onFrame = () => { if (this.product?.glb) this.renderPhoto(); };
+      this.stage.onTexture = () => this.renderPhoto();
       this.stage.onFrameError = e => this.hint(t(this.cfg.lang, "modelFailed") + " — " + e.message, true);
       this.stage.setProduct(this.displayProduct());
       this.renderPhoto();
@@ -1391,13 +1391,14 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (!this.tracker?.photoMode || !this.pose || !this.stage) return;
     this.stage.place(this.pose);
     this.ctx.sh.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
-    if (this.cfg.features.contactShadow && this.quality !== "lite") this.stage.drawContactShadow(this.ctx.sh, this.pose);
-    if (this.cfg.features.lightMatch) this.stage.matchLight(this.el.cv);
+    if (this.cfg.features.contactShadow) this.stage.drawContactShadow(this.ctx.sh, this.pose);
     this.stage.updateBackground(this.el.cv, this.el.sh);
     this.stage.render();
+    this.ctx.oc.clearRect(0, 0, this.el.oc.width, this.el.oc.height);
+    this.stage.drawFaceOcclusion(this.ctx.oc, this.pose, this.el.cv);
     this.samples = [];
     this.collect(this.pose);
-    if (this.el.sheet.classList.contains("open")) this.renderFitSheet();
+    if (this.el.sheet?.classList.contains("open")) this.renderFitSheet();
   }
 
   showCameraReturn(show) {

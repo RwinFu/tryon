@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -169,4 +170,69 @@ test("optical outliers are bounded in both directions by face width", () => {
 test("چرخش معمول برای دیدن نیم‌رخ، هشدار روبه‌رو تولید نمی‌کند", () => {
   const p = tracker().solve(result(0.6), 100);
   assert.notEqual(p.quality.hint, "frontal");
+});
+
+test("moderate motion follows within 1.5 mm and the shadow normal follows filtered rotation", () => {
+  const tr = tracker();
+  tr.solve(result(), 100);
+  const turned = result(0.25);
+  for (const lm of turned.faceLandmarks[0]) lm.x += 24 / 640;
+  const raw = tracker().solve(turned, 133);
+  const filtered = tr.solve(turned, 133);
+  assert.ok(Math.abs(raw.x - filtered.x) <= 1.5 * raw.scale + 1e-5);
+  assert.ok(Math.abs(filtered.quality.yaw - 0.25) < 0.05);
+  assert.deepEqual(filtered.front, applyQ(filtered.q, [0, 0, 1]));
+});
+
+test("low FPS loss clears a stale pose and resets the previous face on reacquisition", () => {
+  const tr = tracker();
+  tr.video = { videoWidth: 640, videoHeight: 480, currentTime: 0 };
+  tr.landmarker = { detectForVideo: () => result() };
+  tr.process(100, true);
+  tr.faceWLock = 165;
+  tr._fitSeed = { pitch: 10, yaw: 10, roll: 10 };
+  tr.landmarker.detectForVideo = () => ({ faceLandmarks: [] });
+  assert.equal(tr.process(350, true), null);
+  tr.landmarker.detectForVideo = () => result();
+  const next = tr.process(410, true);
+  assert.equal(next.faceWmm, 140);
+  assert.equal(tr._fitSeed, null);
+});
+
+test("noisy 30 fps translation limits lag without amplifying motion at rest", (t) => {
+  const face = JSON.parse(readFileSync(new URL("./fixtures/face3d/front.json", import.meta.url), "utf8"));
+  const tr = tracker({ autoPd: true });
+  tr.resize(face.W, face.H);
+  const moving = [], still = [];
+  let start;
+  for (let i = 0; i < 75; i++) {
+    const shift = i <= 40 ? 0.04 * Math.sin(i * Math.PI / 20) : 0;
+    const noise = 0.00055 * Math.sin(i * 1.623);
+    const points = face.landmarks.map(p => ({ ...p, x: p.x + shift + noise }));
+    const pose = tr.solve({ faceLandmarks: [points] }, 1000 + i * 1000 / 30);
+    if (!i) start = pose.x;
+    const expected = shift * face.W * pose.camZ / (pose.camZ - pose.z);
+    const error = (pose.x - start - expected) / pose.scale;
+    if (i <= 40) moving.push(Math.abs(error));
+    if (i >= 52) still.push(error);
+  }
+  const mean = moving.reduce((a, b) => a + b, 0) / moving.length;
+  const peak = Math.max(...moving);
+  const rms = Math.sqrt(still.reduce((a, b) => a + b * b, 0) / still.length);
+  t.diagnostic(JSON.stringify({ mean, peak, rms }));
+  assert.ok(mean < 1.35 && peak < 2 && rms < 0.04);
+});
+
+test("turning and looking sideways leave the frame pivot on the eye sockets", () => {
+  const tr = tracker();
+  for (const [i, yaw] of [0, 0.25, 0.5, 0.15, -0.25, -0.5, 0].entries()) {
+    const data = result(yaw);
+    for (const id of [468, 473]) data.faceLandmarks[0][id].x += 0.005;
+    const p = tr.solve(data, 100 + 33 * i);
+    const k = (p.camZ - p.z) / p.camZ;
+    const depth = p.vgMm * p.scale;
+    close((p.x - 320) * k - depth * p.front[0], 0);
+    close((p.y - 240) * k + depth * p.front[1], -20);
+    close(p.z, depth * p.front[2]);
+  }
 });

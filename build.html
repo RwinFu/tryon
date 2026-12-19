@@ -342,7 +342,8 @@
 
     <aside>
       <header>
-        <h1>خط تولید: ۳ عکس → فریم آماده</h1>
+        <h1>ساخت فریم از عکس</h1>
+        <a href="./studio.html" style="color:inherit">استودیو و فهرست پرو</a>
         <p>
           عکسِ <b>تمام‌جبهه</b> و دو عکسِ <b>دستهٔ چپ و راست</b> را بده. برنامه پس‌زمینه را حذف می‌کند، قطعات را
           به هم می‌چسباند و فریمِ آمادهٔ پرو می‌سازد. همه‌چیز در مرورگرِ خودت؛ هیچ عکسی آپلود نمی‌شود.
@@ -360,9 +361,9 @@
           <div class="drop" id="dropTR"><b>دستهٔ راست</b>نمای جانبی</div>
           <div class="drop" id="dropTL"><b>دستهٔ چپ</b>نمای جانبی</div>
         </div>
-        <input type="file" id="fileFront" accept="image/*" capture="environment" />
-        <input type="file" id="fileTR" accept="image/*" capture="environment" />
-        <input type="file" id="fileTL" accept="image/*" capture="environment" />
+        <input type="file" id="fileFront" accept="image/*" />
+        <input type="file" id="fileTR" accept="image/*" />
+        <input type="file" id="fileTL" accept="image/*" />
 
         <h4>۲) اندازه‌های چاپی (اختیاری اما طلایی)</h4>
         <div class="inline">
@@ -371,6 +372,7 @@
           <label>طول دسته<input type="number" id="templeLen" min="105" max="170" step="1" placeholder="۱۴۵" /></label>
         </div>
         <div class="inline">
+          <label>کد فروشگاه<input type="text" id="sku" dir="ltr" maxlength="64" placeholder="SKU" /></label>
           <label>نام فریم<input type="text" id="name" placeholder="مثلاً طبی اسپایدرمنی" /></label>
         </div>
         <div class="inline">

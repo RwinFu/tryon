@@ -89,7 +89,7 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
       baseURL: location.origin,
       quality: "high",
       deepLink: false,
-      features: { hairLayer: false },
+      features: { hairLayer: false, fitSheet: true, pd: true, snapshot: true, thumbnails: false },
       products: [
         {
           id: "square",
@@ -175,7 +175,7 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
       rows: el.fitRows.length,
     };
   });
-  expect(pdChange).toEqual({ pd: 70, changed: true, rows: 4 });
+  expect(pdChange).toEqual({ pd: 70, changed: true, rows: 8 });
   const download = page.waitForEvent("download");
   await page.evaluate(() => api.el.snapshot());
   expect((await download).suggestedFilename()).toBe("tryon.jpg");
@@ -216,12 +216,12 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
   expect(errors).toEqual([]);
 });
 
-test("studio: photo of a real frame → measurements, preview, try-on, flatten", async ({ page }) => {
+test("studio: simulated phone photo → measurements, preview, try-on, flatten", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/studio.html");
   await page.waitForSelector("#view");
-  // همان فیکسچرِ واقعیِ تست‌های Node: عکسِ گوشی با میزِ چوبی و نور محیط
+  // همان نمونهٔ شبیه‌سازی‌شدهٔ تست‌های Node: عکسِ گوشی با میزِ چوبی و نور محیط
   const data = await page.evaluate(async () => {
     const { phonePhoto } = await import("/test/fixtures/frame-photo.mjs");
     const img = phonePhoto({ tilt: 3 });
@@ -513,4 +513,81 @@ test("late GLB responses cannot replace a newer frame; imported millimetres surv
     return width;
   });
   expect(width).toBeCloseTo(280, 1);
+});
+
+test("mobile studio saves a traced product, reopens it and exports a usable catalog", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/studio.html");
+  await page.waitForFunction(() => document.getElementById("photo").onchange);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator("#photo").setInputFiles("assets/samples/arvin-spiderman-v4.png");
+  await expect(page.locator("#photoOut")).toContainText("کیفیت ردیابی", { timeout: 15000 });
+  await page.locator("#dbnHint").fill("17");
+  await page.locator("#dbnHint").blur();
+  await page.locator("#frameName").fill("آزمون");
+  await page.locator("#frameSKU").fill("TEST-07");
+  await page.locator("#useTexture").check();
+  await page.locator("#btnCatalog").click();
+  await expect(page.locator("#savedFrames")).toContainText("TEST-07");
+  await page.reload();
+  await expect(page.locator("#savedFrames")).toContainText("آزمون", { timeout: 20000 });
+  const dl = page.waitForEvent("download");
+  await page.locator("#btnBatch").click();
+  const file = await dl;
+  const { readFile } = await import("node:fs/promises");
+  const { products } = JSON.parse(await readFile(await file.path(), "utf8"));
+  expect(products).toHaveLength(1);
+  expect(products[0].spec.dbn).toBe(17);
+  expect(products[0].spec.lensPathR.length).toBeGreaterThan(20);
+  expect(products[0].decals.front.image).toMatch(/^data:image\/(webp|png)/);
+  await page.locator("#btnSaved").click();
+  const el = page.locator("virtual-tryon");
+  await expect(el).toBeVisible();
+  expect(await el.evaluate(e => e.product.spec.lensPathL)).toEqual(products[0].spec.lensPathL);
+  const result = await el.evaluate(async e => {
+    const img = new Image();
+    img.src = "/test/fixtures/astronaut.jpg";
+    await img.decode();
+    const ok = await e.loadPhoto(img);
+    const sh = e.el.sh;
+    const pixels = sh.getContext("2d").getImageData(0, 0, sh.width, sh.height).data;
+    return { ok, id: e.product.id, decals: e.stage.frame.group.userData.decals.length,
+      shadow: pixels.some((v, i) => i % 4 === 3 && v > 0) };
+  });
+  expect(result).toEqual({ ok: true, id: "TEST-07", decals: 1, shadow: true });
+  await expect(el.locator(".faceGuide")).toHaveCSS("opacity", "0");
+  await page.locator("virtual-tryon #close").click();
+  await expect(el).toBeHidden();
+  await page.locator("#photo").setInputFiles("assets/samples/arvin-temple-v1.png");
+  await expect(page.locator("#btnCatalog")).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("three product photos keep both lens outlines and textures after two corrections", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/studio.html");
+  await page.waitForFunction(() => document.getElementById("btnKit").onclick);
+  await page.locator("summary").filter({ hasText: "چند عکس" }).click();
+  for (const [id, file] of [["kitFront", "arvin-spiderman-v4"], ["kitTR", "arvin-temple-v1"], ["kitTL", "arvin-temple-short-v3"]]) {
+    await page.locator("#kitOut").evaluate(el => { el.textContent = ""; });
+    await page.locator("#" + id).setInputFiles("assets/samples/" + file + ".png");
+    await expect(page.locator("#kitOut")).toContainText("دریافت", { timeout: 15000 });
+  }
+  await page.locator("#btnKit").click();
+  for (const [key, value] of [["dbn", "19"], ["templeLen", "142"]]) {
+    const field = page.locator('[data-kfix="' + key + '"]');
+    await field.fill(value);
+    await field.blur();
+  }
+  await page.locator("#btnCatalog").click();
+  await expect(page.locator("#savedFrames")).toContainText("فریم");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("vt.custom"))[0]);
+  expect(saved.spec).toMatchObject({ dbn: 19, templeLen: 142 });
+  expect(saved.spec.lensPathR.length).toBeGreaterThan(20);
+  expect(saved.spec.lensPathL.length).toBeGreaterThan(20);
+  for (const key of ["front", "templeR", "templeL"]) expect(saved.decals[key].image).toMatch(/^data:image\//);
+  expect(errors).toEqual([]);
 });

@@ -339,6 +339,10 @@ export class FaceTracker {
   }
 
   resetTracking() {
+    this.faceWLock = null;
+    this.faceWidthReliable = false;
+    this._fitSeed = null;
+    this.manualScaleRatio = null;
     this.pose = null;
     this.q = null;
     this.lastTs = 0;
@@ -384,13 +388,15 @@ export class FaceTracker {
       res = this.landmarker.detectForVideo(v, ts);
     } catch (e) {
       this.log("detect-error", e.message);
-      if (++this.missStreak > 6) this.pose = null;
-      return this.pose || null;
     }
     if (!res?.faceLandmarks?.length) {
-      this.missStreak++;
-      if (this.missStreak > 6) this.pose = null;
+      // Hold across a blink, but never leave a frame hanging at low FPS.
+      if (++this.missStreak > 6 || ts - this.lastTs > 220) this.pose = null;
       return this.pose || null;
+    }
+    if (this.missStreak && !this.pose) {
+      this.resetTracking();
+      this.lastVideoTime = v.currentTime;
     }
     this.missStreak = 0;
     this.pose = this.solve(res, ts);
@@ -471,7 +477,14 @@ export class FaceTracker {
     });
     // مقیاسِ متریک: برازشِ چگال مستقیم px/mm را می‌دهد (خطای اندازه‌گیری‌شدهٔ
     // روشِ PD روی عکسِ آزمون ۶ تا ۹ درصد بود). PD فقط بازگشتِ امن است.
-    const scale = trustFit ? headFit.scale : scaleSolution.scale;
+    // Use a manual PD only when the irises are visible and nearly frontal.
+    // Keep the calibrated ratio through turns, where foreshortening is unreliable.
+    if (this.autoPd) this.manualScaleRatio = null;
+    else if (trustFit && frontal && eyesOpen && lms[473]) {
+      const ratio = clamp(scaleSolution.optical / headFit.scale, 0.85, 1.15);
+      this.manualScaleRatio = this.manualScaleRatio == null ? ratio : 0.9 * this.manualScaleRatio + 0.1 * ratio;
+    }
+    const scale = trustFit ? headFit.scale * (this.manualScaleRatio ?? 1) : scaleSolution.scale;
     // پهنای صورت به میلی‌متر: نسبتِ پهنای *دیده‌شده* به پهنای همان دو لندمارک
     // در مدلِ برازش‌شده (با همان چرخش) × پهنای کانونیک. تقسیمِ ساده بر
     // `scale·projectedEyeAxis` در نیم‌رخ دوبار تصحیح می‌کرد و ۱۵٪ باد می‌داد.
@@ -487,7 +500,7 @@ export class FaceTracker {
     // حاصل (۱۵۴mm به‌جای ۱۳۷mm) هم فیت را خراب می‌کند هم اندازهٔ فریم را.
     // پس: اندازه‌گیریِ تازه فقط وقتی |yaw|<۳۰°، وگرنه آخرین عددِ سالم می‌ماند.
     const rawFaceWmm = trustFit && modelFaceW > 1
-      ? (canonFaceW * faceW) / modelFaceW
+      ? (canonFaceW * faceW) / (modelFaceW * (this.manualScaleRatio ?? 1))
       : faceW / (scale * projectedEyeAxis);
     // yaw و visualYaw پایین‌تر (پس از فیلترِ زمانی) ساخته می‌شوند؛ این‌جا همان
     // زاویهٔ خامِ خودِ برازش کافی است و ترتیبِ کد را نمی‌شکند.
@@ -520,18 +533,31 @@ export class FaceTracker {
 
     const t = ts || performance.now();
     const jump = this.pose ? Math.hypot(raw.x - this.pose.x, raw.y - this.pose.y) / Math.max(1, scale) : 0;
-    const relock = jump > 46;
-    if (relock) { for (const filter of Object.values(this.f)) filter.xPrev = null; }
-    const k = relock ? 0 : 1;
-    const x = k ? this.f.x.filter(raw.x, t) : raw.x;
-    const y = k ? this.f.y.filter(raw.y, t) : raw.y;
-    const z = k ? this.f.z.filter(raw.z, t) : raw.z;
-    const s = k ? this.f.s.filter(raw.scale, t) : raw.scale;
-    const camZ = k ? this.f.c.filter(raw.camZ, t) : raw.camZ;
+    const relock = jump > 46 || (this.pose && t - this.lastTs > 300);
+    if (relock) {
+      for (const filter of Object.values(this.f)) {
+        filter.xPrev = null;
+        filter.dxPrev = 0;
+      }
+    }
+    // Bound lag in millimetres. Still faces keep the low-pass response.
+    const follow = (filter, value, limit) => {
+      const filtered = filter.filter(value, t);
+      filter.xPrev = clamp(filtered, value - limit, value + limit);
+      return filter.xPrev;
+    };
+    // Stabilize the eye sockets independently of gaze. Apply vertex distance
+    // once using the same filtered rotation and scale as the rendered frame.
+    const ax = follow(this.f.x, anchor.x, 0.9 * scale);
+    const ay = follow(this.f.y, anchor.y, 0.9 * scale);
+    const s = follow(this.f.s, raw.scale, 0.035 * scale);
+    const camZ = this.f.c.filter(raw.camZ, t);
     if (this.pose?.q) {
       const dot = q[0] * this.pose.q[0] + q[1] * this.pose.q[1] + q[2] * this.pose.q[2] + q[3] * this.pose.q[3];
       const sign = dot < 0 ? -1 : 1;
-      const a = relock ? 1 : clamp(1 - Math.exp(-(t - this.lastTs) / 55), 0.08, 1);
+      const angle = 2 * Math.acos(clamp(Math.abs(dot), 0, 1));
+      const tau = 55 / (1 + 9 * angle);
+      const a = relock ? 1 : clamp(1 - Math.exp(-(t - this.lastTs) / tau), Math.max(0.08, 1 - 0.035 / Math.max(angle, 1e-6)), 1);
       this.q = [
         this.pose.q[0] + (q[0] * sign - this.pose.q[0]) * a,
         this.pose.q[1] + (q[1] * sign - this.pose.q[1]) * a,
@@ -544,6 +570,11 @@ export class FaceTracker {
     this.lastTs = t;
 
     const smoothFront = applyQ(this.q, [0, 0, 1]);
+    const distance = this.vg * s;
+    const z = distance * smoothFront[2];
+    const magnification = camZ / (camZ - z);
+    const x = W / 2 + (ax - W / 2 + smoothFront[0] * distance) * magnification;
+    const y = H / 2 + (ay - H / 2 - smoothFront[1] * distance) * magnification;
     const yaw = Math.abs(Math.atan2(smoothFront[0], smoothFront[2]));
     const pitch = Math.asin(clamp(-smoothFront[1], -1, 1));
     // ماتریس بعضی نسخه‌های Android در نیم‌رخ yaw را نزدیک صفر گزارش می‌کند.
@@ -561,7 +592,7 @@ export class FaceTracker {
       ? "high" : faceW / W >= 0.22 && profileEvidence < 0.7 && scaleSolution.agreement > 0.62 ? "estimated" : "low";
 
     const pose = {
-      x, y, z, scale: s, q: this.q, front, camZ, focalPx,
+      x, y, z, scale: s, q: this.q, front: smoothFront, camZ, focalPx,
       iris, irisDiaPx: irisDia, faceW,
       faceWmm: faceWmmEst,
       faceHmm: Math.hypot(chin.x - this.px(lms[10]).x, chin.y - this.px(lms[10]).y) / scale,
@@ -583,7 +614,7 @@ export class FaceTracker {
       headFit: trustFit ? headFit : null,
       seatSource: trustFit ? "dense-468" : "pd-fallback",
       stable: !relock,
-      mirrored: this.camera.isMirrored,
+      mirrored: !this.photoMode && this.camera.isMirrored,
       facing: this.camera.facing,
     };
     this.pose = pose;

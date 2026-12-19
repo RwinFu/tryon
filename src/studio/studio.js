@@ -2,6 +2,7 @@
  * studio.js — استودیوی فریم: «عکس محصول → مدل سه‌بعدی» و ساخت فریم جدید
  * بدون Blender؛ خروجی GLB + PNG + ورودیِ products.json.
  */
+import { newFrameId, savedFrames, saveFrame, removeFrame, mergedCatalog, portableDecals } from "./library.js";
 import * as THREE from "three";
 import { buildFrame } from "../frame/geometry.js";
 import { createFrameObject, clearFrameCache } from "../frame/index.js";
@@ -28,6 +29,7 @@ function circlePath(rx, ry, n = 96) {
   });
 }
 const state = {
+  id: newFrameId(),
   spec: { ...toEngineSpec(CATALOG[0]), name: CATALOG[0].name },
   finish: CATALOG[0].finish || "polished-black",
   color: CATALOG[0].colors?.[0]?.color || "#22252b",
@@ -70,6 +72,7 @@ const ground = new THREE.Mesh(
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -78;
+ground.visible = false;
 scene.add(ground);
 
 function resize() {
@@ -111,7 +114,7 @@ function renderReadiness(spec) {
   if (!box || !list || !score) return;
   const qa = studioReadiness(spec);
   box.dataset.state = qa.ready ? "ready" : "fail";
-  score.textContent = `${qa.score}% · ${qa.ready ? (qa.warn ? "نیاز به بازبینی" : "آماده انتشار") : "اصلاح لازم"}`;
+  score.textContent = `${qa.score}% · ${qa.ready ? (qa.warn ? "نیاز به بازبینی" : "ابعاد در محدوده‌اند") : "اصلاح لازم"}`;
   list.innerHTML = qa.checks.map(([ok, text, level]) => `<li class="${ok ? "" : level}">${ok ? text : "اصلاح: " + text}</li>`).join("");
 }
 
@@ -127,7 +130,7 @@ function rebuildNow() {
   obj.group.traverse((o) => (o.matrixAutoUpdate = true));
   holder.add(obj.group);
   $("#triCount").textContent = new Intl.NumberFormat("en").format(obj.group.userData.meta.tris);
-  $("#sizeOut").textContent = `${(spec.lensW ?? 0)}□${spec.dbn} ${spec.templeLen} · کل ${Math.round(2 * (spec.lensW || 52) + spec.dbn)}mm`;
+  $("#sizeOut").textContent = `${spec.lensW} □ ${spec.dbn} – ${spec.templeLen} mm`;
   renderReadiness(spec);
 }
 /** فقط رنگ/عدسی: متریال عوض می‌شود، هندسه دست‌نخورده (پیش‌نمایش زندهٔ رنگ بدون مکث) */
@@ -151,7 +154,12 @@ function frameCam() {
   camera.lookAt(sph.center);
   ground.position.y = box.min.y - 3;
 }
+let lastDraw = "";
 renderer.setAnimationLoop((t) => {
+  if (document.hidden || document.querySelector("virtual-tryon:not([hidden])")) return;
+  const key = [state.yaw, state.pitch, state.dist, ground.visible, canvas.width, canvas.height, obj?.group.uuid, obj?.group.userData.mats.frame.uuid].join();
+  if (!state.turn && lastDraw === key) return;
+  lastDraw = key;
   if (state.turn) state.yaw = -0.5 + Math.sin(t / 5200) * 0.72;
   frameCam();
   renderer.render(scene, camera);
@@ -250,6 +258,8 @@ function onControl(k, c, el) {
     return recolor();
   }
   if (k === "shape") {
+    $("#textureOption").hidden = true;
+    state.decals = state.kit = lastPhoto = null;
     if (v === "custom") {
       state.traced = state.traced || { lensPath: circlePath(26, 21) };
       rebuild();
@@ -261,6 +271,17 @@ function onControl(k, c, el) {
     state.spec.lensH = +(state.spec.lensW * state.spec.depth).toFixed(1);
     buildControls();
     return rebuild();
+  }
+  if (state.traced && (k === "lensW" || k === "lensH")) {
+    const axis = k === "lensW" ? "x" : "y";
+    const scale = v / state.spec[k];
+    for (const key of ["lensPath", "lensPathL", "lensPathR"]) {
+      if (state.traced[key]) state.traced[key] = state.traced[key].map(p => ({ ...p, [axis]: p[axis] * scale }));
+    }
+    const front = frontTexture || state.kit?.decals?.front;
+    if (front) {
+      for (const dim of axis === "x" ? ["wMm", "dxMm"] : ["hMm", "dyMm"]) front[dim] *= scale;
+    }
   }
   state.spec[k] = v;
   if (k === "depth") state.spec.lensH = +((state.spec.lensW || 52) * v).toFixed(1);
@@ -280,7 +301,8 @@ function buildPresets() {
   box.querySelectorAll("[data-p]").forEach((b) =>
     b.addEventListener("click", () => {
       const p = CATALOG.find((x) => x.id === b.dataset.p);
-      Object.assign(state.spec, toEngineSpec(p));
+      resetDraft();
+      state.spec = toEngineSpec(p);
       state.traced = null;
       state.finish = p.finish || "polished-black";
       state.color = p.colors?.[0]?.color || "#22252b";
@@ -293,53 +315,128 @@ function buildPresets() {
     }),
   );
 }
-$("#productSelect").innerHTML = CATALOG.map((p) => `<option value="${p.id}">${esc(p.name)} — ${p.id}</option>`).join("");
+$("#productSelect").innerHTML = '<option value="" disabled>فریم از عکس</option>' + CATALOG.map((p) => `<option value="${p.id}">${esc(p.name)} — ${p.id}</option>`).join("");
 
+let lastPhoto = null;
+let frontTexture = null;
+let photoRequest = 0;
+function resetDraft() {
+  photoRequest++;
+  lastPhoto = null;
+  state.kit = state.decals = state.traced = frontTexture = null;
+  r_current_mmpp = 0;
+  $("#useTexture").checked = false;
+  $("#textureOption").hidden = true;
+  state.id = newFrameId();
+  state.name = "";
+  $("#frameName").value = "";
+  $("#frameSKU").value = "";
+  $("#refWrap").hidden = true;
+  $("#photoPreview").hidden = true;
+  $("#photoOut").textContent = "";
+  $("#kitOut").textContent = "";
+  $("#productSelect").value = "";
+  setDraftEnabled(true);
+}
+function setDraftEnabled(enabled) {
+  for (const id of ["#btnCatalog", "#btnJson", "#btnTryOn", "#btnGlb", "#btnPng"]) $(id).disabled = !enabled;
+}
 const KEYS = ["shape", "style", "material", "lensW", "lensH", "dbn", "templeLen", "rimW", "rimT", "bevel", "baseCurve", "pantoDeg", "splayDeg", "templeW", "templeT", "earDrop", "bridgeDrop", "bridgeArch", "doubleBridge", "highBridge", "nosePads", "hinge", "endpiece", "catAmp", "catWidth", "teardrop", "nasalNotch", "topWide", "exp", "depth", "lensTiltDeg"];
 function currentProduct() {
   const s = effectiveSpec();
-  const out = { id: "CUSTOM-" + String(Date.now()).slice(-4), name: state.name || "فریم سفارشی", shape: s.shape, style: s.style, material: s.material, size: `${Math.round(s.lensW || 52)}□${Math.round(s.dbn)}-${Math.round(s.templeLen || 145)}`, lensH: +(s.lensH || 0).toFixed(1) };
+  const sku = $("#frameSKU").value.trim();
+  const out = { id: sku || state.id, sku: sku || state.id, name: $("#frameName").value.trim() || state.name || sku || "فریم سفارشی", shape: s.shape, style: s.style, material: s.material, size: `${Math.round(s.lensW || 52)}□${Math.round(s.dbn)}-${Math.round(s.templeLen || 145)}`, lensH: +(s.lensH || 0).toFixed(1) };
   for (const k of KEYS) if (s[k] !== undefined && s[k] !== null) out[k] = s[k];
   if (state.traced?.lensPathR) {
-    out.lensPath = state.traced.lensPath;
-    out.lensPathL = state.traced.lensPathL;
-    out.lensPathR = state.traced.lensPathR;
+    out.source = state.kit ? "photo-kit" : "photo";
   }
+  out.spec = { ...s };
+  out.modelAssetStatus = out.source === "photo-kit" ? "photo-derived" : "procedural-preview";
+  out.lensHSource = "estimated";
+  if (out.spec.lensPathR) delete out.spec.lensPath;
+  if (state.decals) out.decals = portableDecals(state.decals);
   out.finish = state.finish;
+  out.color = state.color;
+  out.metalColor = state.metalColor;
   out.lens = state.lens;
-  out.colors = [{ name: "سفارشی", color: state.color, metalColor: state.metalColor }];
+  out.colors = [{ name: "", color: state.color, metalColor: state.metalColor }];
   return out;
 }
 
 let tryOnPreview;
-$("#btnTryOn").onclick = async () => {
+async function preview(products) {
   try {
     const { init } = await import("../plugin.js");
-    const product = currentProduct();
-    if (tryOnPreview) {
-      await tryOnPreview.setProducts([product]);
-    } else {
-      tryOnPreview = init({
-        mode: "overlay", lang: "fa", products: [product], deepLink: false,
-        baseURL: new URL(".", location.href).href.replace(/\/$/, ""),
-        brand: { name: "پرو فریم ساخته‌شده از عکس" },
-      });
-    }
+    if (tryOnPreview) await tryOnPreview.setProducts(products);
+    else tryOnPreview = init({
+      mode: "overlay", lang: "fa", products, deepLink: false,
+      baseURL: new URL(".", location.href).href.replace(/\/$/, ""),
+      brand: { name: "پرو عینک" }, features: { cart: false },
+    });
+    tryOnPreview.select(products[0].id);
     tryOnPreview.open();
   } catch (error) {
-    toast("پرو باز نشد: " + error.message);
+    toast("پرو باز نشد. " + error.message);
+  }
+}
+$("#btnTryOn").onclick = () => preview([currentProduct()]);
+$("#btnJson").onclick = () => download("frame.json", JSON.stringify(currentProduct(), null, 2), "application/json");
+
+function libraryMessage(message) {
+  $("#libraryStatus").textContent = message;
+  toast(message);
+}
+
+function showLibrary() {
+  const box = $("#savedFrames");
+  let list = [];
+  try { list = savedFrames(); }
+  catch { $("#libraryStatus").textContent = "ذخیرهٔ محلی در دسترس نیست. از خروجی JSON فریم استفاده کنید."; }
+  $("#savedCount").textContent = "· " + PersianDigits(list.length);
+  for (const id of ["#btnSaved", "#btnBatch", "#btnMerge"]) $(id).disabled = !list.length;
+  box.innerHTML = list.map(p => `<div class="savedItem">
+    <button class="btn" type="button">پرو · ${esc(p.name)} <bdi dir="ltr">${esc(p.id)}</bdi></button>
+    <button class="btn" type="button" aria-label="حذف ${esc(p.name)}">حذف</button></div>`).join("");
+  Array.from(box.children).forEach((row, i) => {
+    const product = list[i];
+    row.firstElementChild.onclick = () => preview([product, ...list.filter(p => p !== product)]);
+    row.lastElementChild.onclick = () => {
+      if (!confirm("«" + product.name + "» از این مرورگر حذف شود؟")) return;
+      try { removeFrame(product.id); showLibrary(); }
+      catch { libraryMessage("حذف انجام نشد."); }
+    };
+  });
+  $("#btnSaved").onclick = () => preview(list);
+  $("#btnBatch").onclick = () => exportList(list);
+  $("#btnMerge").onclick = () => exportList(list, true);
+}
+
+$("#btnCatalog").onclick = () => {
+  try {
+    const p = currentProduct();
+    if (savedFrames().some(item => item.id === p.id) && !confirm("مدل قبلی با کد " + p.id + " جایگزین شود؟")) return;
+    saveFrame(p);
+    showLibrary();
+    libraryMessage("«" + p.name + "» در این مرورگر ذخیره شد.");
+  } catch {
+    libraryMessage("ذخیره نشد. فضای مرورگر را بررسی کنید یا JSON فریم را دانلود کنید.");
   }
 };
+window.addEventListener("storage", showLibrary);
+async function exportList(list, includeStore = false) {
+  try {
+    let base = [];
+    if (includeStore) {
+      const response = await fetch("./products.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("فهرست سایت بارگیری نشد.");
+      base = await response.json();
+    }
+    const result = mergedCatalog(base, list);
+    download("products.json", JSON.stringify(result), "application/json");
+    libraryMessage(PersianDigits(result.products.length) + " مدل برای دانلود آماده شد.");
+  } catch (e) { libraryMessage(e.message); }
+}
 
-$("#btnJson").onclick = () => download("frame.json", JSON.stringify(currentProduct(), null, 2), "application/json");
-$("#btnCatalog").onclick = async () => {
-  const p = currentProduct();
-  const list = JSON.parse(localStorage.getItem("vt.custom") || "[]");
-  list.unshift(p);
-  localStorage.setItem("vt.custom", JSON.stringify(list.slice(0, 60)));
-  await navigator.clipboard?.writeText(JSON.stringify(p, null, 2));
-  toast("به کاتالوگ محلی اضافه شد و JSON کپی شد");
-};
 $("#btnGlb").onclick = () => {
   const bytes = exportGLB(effectiveSpec(), { name: currentProduct().name, color: state.color, metalColor: state.metalColor, lens: state.lens, finish: state.finish });
   const blob = new Blob([bytes], { type: "model/gltf-binary" });
@@ -363,31 +460,7 @@ $("#btnPng").onclick = () => {
   a.download = (state.name || "frame").replace(/\s+/g, "-") + ".png";
   a.click();
 };
-$("#btnBatch").onclick = async () => {
-  // تولید بستهٔ محصولات: products.json + یک GLB برای هر فریم کاتالوگ
-  const items = CATALOG.map((p) => {
-    const s = toEngineSpec(p);
-    return {
-      id: p.id,
-      name: p.name,
-      shape: p.shape,
-      style: p.style,
-      material: p.material,
-      size: p.size,
-      price: p.price,
-      finish: p.finish,
-      lens: p.lens,
-      colors: p.colors,
-      bestFor: p.bestFor,
-      spec: Object.fromEntries(KEYS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])),
-    };
-  });
-  download("products.json", JSON.stringify({ version: 2, products: items }, null, 2), "application/json");
-  toast(`${items.length} فریم به products.json نوشته شد — برای GLB ها: npm run bake`);
-};
-
-/* ── عکس گوشی → هندسه ─────────────────────────────────────────────── */
-const PHOTO_MAX = 1280;
+const PHOTO_MAX = 1600;
 const PersianDigits = (v) => String(v).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
 const clampNum = (v, a, b) => Math.max(a, Math.min(b, Number(v) || a));
 
@@ -395,8 +468,8 @@ const clampNum = (v, a, b) => Math.max(a, Math.min(b, Number(v) || a));
 async function toImageData(file, max = PHOTO_MAX) {
   const img = new Image();
   await new Promise((ok, no) => {
-    img.onload = ok;
-    img.onerror = () => no(new Error("خواندن تصویر ناموفق بود"));
+    img.onload = () => { URL.revokeObjectURL(img.src); ok(); };
+    img.onerror = () => { URL.revokeObjectURL(img.src); no(new Error("خواندن تصویر ناموفق بود")); };
     img.src = URL.createObjectURL(file);
   });
   const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
@@ -470,26 +543,28 @@ function photoWarnings(r) {
   if (r.source === "silhouette")
     list.push("عدسی تیره/آینه‌ای است و داخل آن دیده نمی‌شود؛ اندازهٔ عدسی از روی لبهٔ بیرونی حدس زده شده و ممکن است ۲-۳ میلی‌متر خطا داشته باشد.");
   if (Math.abs(r.deskewDeg || 0) > 6)
-    list.push(`عکس ${Math.abs(r.deskewDeg).toFixed(0)} درجه کج است؛ پس از تراز خودکار باز هم پهنای عدسی کمی بیشتر می‌شود.`);
+    list.push("عکس تراز شد. مسیر دو عدسی را با عکس مقایسه کنید.");
   if ((r.symmetry ?? 1) < 0.97) list.push("عدسی چپ و راست هم‌اندازه نیستند (عکس سه‌رخ یا پرسپکتیو)؛ عدد پل را دستی وارد کنید.");
   if (r.match < 70) list.push("کیفیت ردیابی پایین است؛ پس‌زمینهٔ یکدست یا عکس PNG شفاف نتیجه را خیلی بهتر می‌کند.");
-  list.push("همهٔ اندازه‌ها با «عرض عدسی» واردشده مقیاس شده‌اند؛ عدد واقعی روی فریم را بده تا مدل دقیق‌تر شود.");
+  if (!$("#sizeHint").value) list.push("عرض ۵۲ میلی‌متر فرض شده است. عدد روی دسته را وارد کنید.");
   return list.length ? `<div class="warnrow">${list.map((t) => "• " + t).join("<br>")}</div>` : "";
 }
 
-async function applyPhotoResult(r) {
+function applyPhotoResult(r) {
   const shape = guessShape(r.lensPath);
   const look = appearanceOf(r) || {};
   state.traced = { lensPath: r.lensPath, lensPathL: r.lensPathL, lensPathR: r.lensPathR };
-  Object.assign(state.spec, {
-    shape,
+  state.lens = look.lens || "clear";
+  state.metalColor = "#c9a45e";
+  state.spec = {
+    style: "full", shape,
     lensW: +clampNum(r.lensW, 34, 70).toFixed(1),
     lensH: +clampNum(r.lensH, 20, 64).toFixed(1),
     dbn: +clampNum(r.dbn, 9, 26).toFixed(1),
     rimW: +clampNum(r.rimW, 1.2, 9).toFixed(1),
     material: look.material || "acetate",
     lens: look.lens || "clear",
-  });
+  };
   if (r.templeLen) state.spec.templeLen = r.templeLen;
   if (look.color) {
     // رنگِ برداشته‌شده از عکس می‌ماند؛ فقط خانوادهٔ متریال/پرداخت هم‌خوان می‌شود
@@ -499,9 +574,9 @@ async function applyPhotoResult(r) {
       state.metalColor = look.color;
   }
   // نمای سه‌رخِ روبه‌رو تا فریمِ تازه‌ساخته همان‌طور که در عکس است دیده شود
-  state.yaw = -0.34;
+  state.yaw = -0.16;
   state.pitch = 0.1;
-  state.dist = 1.1;
+  state.dist = 1.02;
   state.turn = false;
   if ($("#toggleTurn")) $("#toggleTurn").checked = false;
   buildControls();
@@ -516,7 +591,7 @@ $("#photo2").onchange = async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
   try {
-    const { data, cv } = await toImageData(f, 900);
+    const { data } = await toImageData(f, 900);
     const refPx = (parseFloat($("#sizeHint").value) || 52) / (r_current_mmpp || 0.2476);
     const side = templeFromSidePhoto(data, {
       armPx: refPx,
@@ -536,19 +611,78 @@ $("#photo2").onchange = async (e) => {
   }
 };
 
-$("#photo").onchange = async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  const out = $("#photoOut");
-  out.innerHTML = `<div class="okrow"><span>در حال تحلیل عکس…</span></div>`;
-  let got;
+function frontCutout(result) {
+  const { mask, imageData, w, box } = result._pixels;
+  const { center, mmPerPx } = result.notes;
+  const image = new ImageData(box.w, box.h);
+  for (let y = 0; y < box.h; y++) {
+    for (let x = 0; x < box.w; x++) {
+      const i = (box.y0 + y) * w + box.x0 + x;
+      if (!mask[i]) continue;
+      const j = (y * box.w + x) * 4;
+      for (let c = 0; c < 4; c++) image.data[j + c] = imageData.data[i * 4 + c];
+    }
+  }
+  return {
+    kind: "front", image, wMm: box.w * mmPerPx, hMm: box.h * mmPerPx,
+    dxMm: (box.cx - center.x) * mmPerPx, dyMm: (center.y - box.cy) * mmPerPx,
+  };
+}
+$("#useTexture").onchange = e => {
+  state.decals = e.target.checked && frontTexture ? { front: frontTexture } : null;
+  rebuild();
+};
+async function readFront(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  e.target.value = "";
+  await loadFront(file);
+}
+async function loadFront(file) {
+  let request = ++photoRequest;
+  setDraftEnabled(false);
+  $("#photoOut").textContent = "در حال تحلیل عکس…";
+  $("#photoPreview").hidden = $("#refWrap").hidden = true;
+  const isNew = !!lastPhoto || !!state.kit;
+  $("#textureOption").hidden = true;
+  lastPhoto = null;
   try {
-    got = await toImageData(f);
+    const got = await toImageData(file);
+    if (request !== photoRequest) return;
+    const name = $("#frameName").value, sku = $("#frameSKU").value;
+    resetDraft();
+    request = photoRequest;
+    if (!isNew) { $("#frameName").value = name; $("#frameSKU").value = sku; }
+    lastPhoto = got;
+    updateFront();
   } catch {
-    toast("تصویر خوانده نشد؛ یک عکس معتبر انتخاب کن.");
+    if (request !== photoRequest) return;
+    setDraftEnabled(false);
+    $("#photoOut").textContent = "عکس باز نشد. فایل JPG یا PNG دیگری انتخاب کنید.";
+  }
+}
+$("#photo").onchange = $("#photoCamera").onchange = readFront;
+$("#sampleFront").onclick = async () => {
+  const request = photoRequest;
+  try {
+    const response = await fetch("./assets/samples/arvin-spiderman-v4.png");
+    if (!response.ok) throw new Error();
+    const sample = await response.blob();
+    if (request === photoRequest) await loadFront(sample);
+  } catch { toast("عکس نمونه در دسترس نیست."); }
+};
+for (const id of ["#sizeHint", "#dbnHint", "#photoMirror", "#photoDeskew"]) $(id).onchange = updateFront;
+function updateFront() {
+  if (!lastPhoto) return;
+  const { data, img } = lastPhoto;
+  const out = $("#photoOut");
+  setDraftEnabled(false);
+  $("#textureOption").hidden = true;
+  $("#photoPreview").hidden = $("#refWrap").hidden = true;
+  if (!$("#sizeHint").checkValidity() || !$("#dbnHint").checkValidity()) {
+    out.textContent = "عرض باید ۳۴ تا ۷۰ و پل ۹ تا ۲۶ میلی‌متر باشد.";
     return;
   }
-  const { data, img } = got;
   const hint = parseFloat($("#sizeHint").value) || 52;
   const dbnHint = parseFloat($("#dbnHint").value) || undefined;
   const r = frameFromImage(data, {
@@ -568,7 +702,12 @@ $("#photo").onchange = async (e) => {
       </ul></div>`;
     return;
   }
-  const { shape, look } = await applyPhotoResult(r);
+  // Only an enclosed lens gives us a clean cutout without covering the eyes.
+  frontTexture = r.source === "holes" && r.match >= 70 ? frontCutout(r) : null;
+  $("#textureOption").hidden = !frontTexture;
+  state.decals = $("#useTexture").checked && frontTexture ? { front: frontTexture } : null;
+  const { shape, look } = applyPhotoResult(r);
+  setDraftEnabled(true);
   const rows = [
     sizeRow("عرض عدسی", r.lensW),
     sizeRow("ارتفاع عدسی", r.lensH),
@@ -590,13 +729,15 @@ $("#photo").onchange = async (e) => {
     ? `<div class="swatchrow"><i style="background:${look.color}"></i><span>${esc(look.material)} / ${esc(look.finish)} · عدسی ${esc(look.lens)} (اطمینان ${PersianDigits(look.confidence)}٪)</span></div>`
     : "";
   out.innerHTML = `<div class="okrow"><b>${esc(shape)}</b><span>${srcLabel}</span></div>
-    <table>${rows}</table>${lookRow}${photoWarnings(r)}
+    ${photoWarnings(r)}<details><summary>جزئیات اندازه‌گیری</summary><table>${rows}</table>${lookRow}</details>
     <div class="rowbtns"><button class="btn small" id="flatten">تبدیل به پارامتر (حذف مسیر دنبالی)</button></div>`;
   $("#flatten").onclick = () => {
-    state.traced = null;
+    state.traced = state.decals = frontTexture = null;
+    $("#textureOption").hidden = true;
+    lastPhoto = null;
     buildControls();
     rebuild();
-    out.innerHTML += `<div class="okrow"><span>به پارامترهای قالب تبدیل شد؛ حالا با اسلایدرها تنظیمش کن.</span></div>`;
+    out.innerHTML = `<div class="okrow"><span>به پارامترهای قالب تبدیل شد؛ حالا با اسلایدرها تنظیمش کن.</span></div>`;
   };
   drawPreview(r);
   const c2 = document.createElement("canvas");
@@ -677,6 +818,7 @@ $("#productSelect").onchange = (e) => {
   const p = CATALOG.find((x) => x.id === e.target.value);
   if (p) document.querySelector(`[data-p="${p.id}"]`)?.click();
 };
+showLibrary();
 buildPresets();
 buildControls();
 rebuildNow();
@@ -693,7 +835,7 @@ async function kitLoad(input, key) {
   try {
     const { data } = await toImageData(file, 1600);
     kitPhotos[key] = data;
-    $("#kitOut").innerHTML = `<div class="warnrow">• عکسِ «${key}» آمد. وقتی هر سه را دادی، «ساخت فریم» را بزن.</div>`;
+    $("#kitOut").textContent = "عکس دریافت شد. با عکس جلو هم می‌توانید مدل را بسازید.";
   } catch (e) {
     toast("خطا در خواندن عکس: " + e.message);
   }
@@ -751,32 +893,29 @@ function runKit() {
     deskew: $("#photoDeskew")?.checked !== false,
   });
   if (!kit.ok) {
+    setDraftEnabled(false);
     $("#kitOut").innerHTML = `<div class="warnrow">• ساخت ناموفق: ${esc(kit.reason || "؟")}</div>`;
     return toast("ساخت ناموفق");
   }
+  const name = $("#frameName").value, sku = $("#frameSKU").value;
+  resetDraft();
+  $("#frameName").value = name;
+  $("#frameSKU").value = sku;
   state.kit = kit;
+  state.spec = { ...kit.spec };
+  for (const key of ["lensPath", "lensPathL", "lensPathR"]) delete state.spec[key];
   state.traced = { lensPath: kit.spec.lensPath, lensPathL: kit.spec.lensPathL, lensPathR: kit.spec.lensPathR };
-  Object.assign(state.spec, {
-    shape: kit.spec.shape,
-    lensW: kit.spec.lensW,
-    lensH: kit.spec.lensH,
-    dbn: kit.spec.dbn,
-    rimW: kit.spec.rimW,
-    templeLen: kit.spec.templeLen,
-    templeW: kit.spec.templeW,
-    templeT: kit.spec.templeT,
-    templeTaper: kit.spec.templeTaper,
-    earDrop: kit.spec.earDrop,
-    earBendAt: kit.spec.earBendAt,
-    material: kit.spec.material,
-  });
   state.color = kit.spec.color || state.color;
   state.finish = kit.spec.finish || state.finish;
   state.lens = kit.spec.lens || state.lens;
   state.decals = $("#kitDecals")?.checked === false ? null : kit.decals;
-  renderControls();
+  buildControls();
   rebuildNow();
   $("#kitOut").innerHTML = kitReportHtml(kit);
+  bindKitFixes(kit);
+  toast("مدل از عکس ساخته شد");
+}
+function bindKitFixes(kit) {
   for (const el of document.querySelectorAll("[data-kfix]")) {
     const id = el.dataset.kfix;
     const apply = () => {
@@ -794,14 +933,18 @@ function runKit() {
       });
       state.color = kit.spec.color || state.color;
       state.finish = kit.spec.finish || state.finish;
+      state.spec.material = kit.spec.material;
+      state.spec.lensH = kit.spec.lensH;
+      buildControls();
       rebuildNow();
       $("#kitOut").innerHTML = kitReportHtml(kit);
+      bindKitFixes(kit);
       toast("اصلاح اعمال شد");
     };
     if (el.tagName === "BUTTON") el.onclick = apply;
     else el.onchange = apply;
   }
-  toast("فریم از ۳ عکس ساخته شد");
+
 }
 if ($("#btnKit")) $("#btnKit").onclick = runKit;
 if ($("#kitDecals"))

@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="./site/fonts.css" />
     <style>
       :root {
-        --bg: #12161b;
+        --bg: #a7b0b4;
         --panel: #0d1115;
         --line: rgba(255, 255, 255, 0.11);
         --txt: #eef2f4;
@@ -31,7 +31,7 @@
       }
       main {
         position: relative;
-        background: radial-gradient(circle at 50% 30%, #1e242b 0, var(--bg) 55%, #06080a 100%);
+        background: radial-gradient(ellipse at 50% 42%, #f6f3eb, var(--bg) 90%);
         display: grid;
       }
       #view {
@@ -316,7 +316,7 @@
         width: 100%;
         border-radius: 10px;
         border: 1px solid var(--line);
-        background: #0a0d10;
+        background: #dddcd6;
         display: block;
       }
       #photoOut table {
@@ -390,7 +390,8 @@
       .toast {
         position: fixed;
         z-index: 30;
-        inset-block-end: 22px;
+        pointer-events: none;
+        inset-block-end: 100px;
         left: 50%;
         transform: translateX(-50%);
         background: rgba(10, 12, 15, 0.94);
@@ -491,20 +492,47 @@
       body.no-gl {
         grid-template-columns: 1fr 372px;
       }
+      main, aside, .scroller, .photo { min-width: 0; }
+      main { min-height: 0; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+      .hud { flex-wrap: wrap; }
+      h4, summary { font-size: 13px; letter-spacing: 0; }
+      summary { cursor: pointer; color: var(--accent); padding-block: 14px; font-weight: 700; }
+      details { border-bottom: 1px solid var(--line); }
+      .photo p, .note { font-size: 12px; color: #b7c1c8; line-height: 1.85; }
+      .photo { border-style: solid; gap: 12px; }
+      .pair, .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .pair label { font-size: 12px; color: #d3dade; }
+      .pair input, .photo .pair input { width: 100%; min-width: 0; margin-top: 5px; background: #10151b; color: white; border: 1px solid #43484c; border-radius: 9px; padding: 9px; font: inherit; font-size: 16px; }
+      .actions .btn, #btnTryOn, #btnCatalog { min-height: 44px; font-size: 13px; }
+      .actions label { position: relative; display: grid; place-items: center; }
+      .actions input { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; opacity: 0; }
+      .actions label:focus-within { outline: 2px solid white; }
+      #btnCatalog { background: var(--accent); color: #12161b; }
+      .btn:disabled { opacity: .48; cursor: default; }
+      #savedFrames { display: grid; gap: 6px; margin-block: 8px; }
+      .savedItem { display: grid; grid-template-columns: minmax(0, 1fr) 54px; gap: 6px; }
+      .savedItem button:first-child { text-align: start; padding-inline: 12px; overflow-wrap: anywhere; }
+      .savedItem bdi { color: #c4a574; font-weight: normal; }
+      #textureOption[hidden], #savedFrames:empty, #photoPreview[hidden] { display: none; }
+      #libraryStatus { color: #9de0ce; }
+      .btnrow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      footer .btnrow:last-child { grid-template-columns: 1fr 1fr 48px; }
+      .photo input[type=file] { max-width: 100%; }
+      .scroller { scrollbar-gutter: stable; }
       @media (max-width: 900px) {
-        body {
-          grid-template-columns: 1fr;
-          grid-template-rows: 56dvh 1fr;
-          height: auto;
-          overflow: auto;
-        }
-        aside {
-          border-inline-start: 0;
-          border-top: 1px solid var(--line);
-        }
-        .scroller {
-          max-height: none;
-        }
+        body { grid-template-columns: minmax(0, 1fr); grid-template-rows: min(38dvh, 360px) auto; height: auto; overflow: auto; }
+        aside { display: block; border-inline-start: 0; }
+        .scroller { overflow: visible; }
+        footer { position: sticky; bottom: 0; background: var(--panel); z-index: 4; }
+        footer .btnrow { display: none; }
+        .hud { top: 8px; inset-inline: 8px; gap: 5px; }
+        .badge { padding: 5px 8px; font-size: 10px; max-width: 100%; }
+        .badge:first-child span { display: none; }
+        #productSelect { max-width: 43vw; font-size: 11px; text-overflow: ellipsis; }
+        #refWrap { max-width: 105px; padding: 3px; }
+        .toast { width: max-content; max-width: 90%; }
+        header { padding-block: 10px; }
+        .pair input { font-size: 16px; }
       }
     </style>
   </head>
@@ -513,11 +541,11 @@
       <canvas id="view"></canvas>
       <div class="hud">
         <div class="badge">
-          <b id="sizeOut">—</b>
+          <b dir="ltr" id="sizeOut">—</b>
           <span>مثلث: <span id="triCount">—</span></span>
         </div>
         <div class="badge">
-          <select id="productSelect" style="width: 200px; border: 0; background: none; padding: 0"></select>
+          <select id="productSelect" dir="auto" aria-label="انتخاب فریم" style="width: 200px; color: white; border: 0; background: none; padding: 0"></select>
         </div>
       </div>
       <div id="refWrap" hidden><img id="refImg" alt="عکس مرجع" /></div>
@@ -526,38 +554,59 @@
     <aside>
       <header>
         <h1>استودیوی فریم</h1>
-        <p><a href="./index.html">بازگشت به فروشگاه</a></p>
-        <p>
-          هر فریم با میلی‌مترهای واقعی ساخته می‌شود؛ خروجی GLB برای صفحهٔ محصول و AR، و JSON برای
-          <code>products.json</code> افزونه.
-        </p>
+        <p>مدل را از روی عکس بسازید و پیش از ذخیره روی صورت ببینید. <a href="./index.html">فروشگاه</a></p>
       </header>
-
       <div class="scroller">
-        <h4>عکس گوشی → مدل سه‌بعدی دقیق</h4>
+        <h4>۱ · عکس روبه‌روی عینک</h4>
         <div class="photo">
-          <p>
-            عکسِ <b>تمام‌جبهه</b> با گوشی: فریم صاف و کامل در کادر، فاصلهٔ یک‌متری، نورِ یکنواخت. پس‌زمینه می‌تواند
-            میز، کاغذ یا دیوار باشد؛ برنامه خودش جداسازی می‌کند. اگر PNG شفاف دارید، دقت از همه بیشتر است.
-          </p>
-          <div class="inline">
-            <input type="file" id="photo" accept="image/*" capture="environment" />
-            <label>عرض عدسی <input type="number" id="sizeHint" value="52" min="34" max="72" step="0.5" /> mm</label>
-            <label>پل (اختیاری) <input type="number" id="dbnHint" value="" min="10" max="26" step="0.5" placeholder="۱۸" /></label>
+          <p>عینک را روی زمینهٔ ساده و متضاد بگذارید. دوربین را موازی فریم بگیرید تا هر دو عدسی و پل، کامل و بدون بازتاب شدید دیده شوند.</p>
+          <div class="pair">
+            <label>عرض عدسی (mm)<input type="number" id="sizeHint" inputmode="decimal" placeholder="۵۲" min="34" max="70" step="0.5" /></label>
+            <label>پل (mm)<input type="number" id="dbnHint" inputmode="decimal" min="9" max="26" step="0.5" placeholder="خودکار" /></label>
           </div>
+          <p>روی دستهٔ <bdi dir="ltr">52□18-145</bdi>، عرض عدسی ۵۲ و پل ۱۸ است. اگر عرض خالی باشد، ۵۲ میلی‌متر فرض می‌شود.</p>
+          <div class="actions">
+            <label class="btn gold">گرفتن عکس<input type="file" id="photoCamera" accept="image/*" capture="environment" /></label>
+            <label class="btn">انتخاب از گالری<input type="file" id="photo" accept="image/*" /></label>
+          </div>
+          <button type="button" class="btn" id="sampleFront">امتحان با عکس نمونه</button>
+          <canvas id="photoPreview" hidden></canvas>
+          <div id="photoOut" aria-live="polite"></div>
+          <label class="note" id="textureOption" hidden><input type="checkbox" id="useTexture" /> افزودن برش عکس فریم به مدل و فایل خروجی</label>
+          <details><summary>تنظیمات و عکس جانبی</summary>
           <div class="inline toggles">
             <label class="sw mini"><span>عکس آینه‌ای است</span><input type="checkbox" id="photoMirror" /><i></i></label>
             <label class="sw mini"><span>تراز خودکار</span><input type="checkbox" id="photoDeskew" checked /><i></i></label>
           </div>
           <div class="inline">
-            <input type="file" id="photo2" accept="image/*" capture="environment" />
+            <input type="file" id="photo2" accept="image/*" />
             <label>عکس دوم: نمای جانبی (طول دسته)</label>
           </div>
-          <canvas id="photoPreview" hidden></canvas>
-          <div id="photoOut"></div>
+          </details>
         </div>
-
-        <h4>خط تولید: ۳ عکس → فریم آماده</h4>
+        <h4>۲ · نام و کد محصول</h4>
+        <div class="pair">
+          <label>نام عینک<input id="frameName" type="text" maxlength="80" placeholder="مثلاً آفتابی زیتونی" /></label>
+          <label>کد فروشگاه<input id="frameSKU" dir="ltr" type="text" maxlength="64" placeholder="SKU" /></label>
+        </div>
+        <h4>۳ · فهرست پرو <span id="savedCount"></span></h4>
+        <p class="note">ذخیره در همین مرورگر است. برای انتقال به فروشگاه، فایل فهرست را بگیرید.</p>
+        <div id="savedFrames"></div>
+        <div class="actions">
+          <button class="btn" id="btnSaved">پرو فهرست من</button>
+          <button class="btn" id="btnBatch">دریافت فهرست</button>
+        </div>
+        <p class="note" role="status" id="libraryStatus"></p>
+        <details><summary>خروجی فروشگاه و فایل‌های مدل</summary>
+          <p class="note">«دریافت فهرست» فقط مدل‌های ذخیره‌شده را می‌دهد. برای افزودن آن‌ها به محصولات همین سایت، از گزینهٔ زیر استفاده کنید. هر دو خروجی فایل products.json می‌سازند.</p>
+          <button class="btn" id="btnMerge">ادغام با فهرست سایت و دانلود</button>
+          <div class="btnrow" style="margin-block:10px">
+            <button class="btn" id="btnGlb">مدل GLB</button>
+            <button class="btn" id="btnPng">عکس PNG</button>
+            <button class="btn" id="btnJson">JSON فریم</button>
+          </div>
+        </details>
+        <details><summary>افزودن بافت از چند عکس</summary>
         <div class="photo">
           <p>
             عکسِ <b>تمام‌جبهه</b> + عکسِ <b>دستهٔ راست</b> + عکسِ <b>دستهٔ چپ</b>: پس‌زمینه حذف می‌شود، قطعات به هم
@@ -565,15 +614,15 @@
             <a href="./build.html">build.html</a>
           </p>
           <div class="inline">
-            <input type="file" id="kitFront" accept="image/*" capture="environment" />
+            <input type="file" id="kitFront" accept="image/*" />
             <label>جلو</label>
           </div>
           <div class="inline">
-            <input type="file" id="kitTR" accept="image/*" capture="environment" />
+            <input type="file" id="kitTR" accept="image/*" />
             <label>دستهٔ راست</label>
           </div>
           <div class="inline">
-            <input type="file" id="kitTL" accept="image/*" capture="environment" />
+            <input type="file" id="kitTL" accept="image/*" />
             <label>دستهٔ چپ</label>
           </div>
           <div class="inline">
@@ -583,10 +632,11 @@
           <div id="kitOut"></div>
         </div>
 
-        <h4>قالب‌های آماده</h4>
+        </details>
+        <details><summary>قالب‌ها و تنظیم دستی مدل</summary>
         <div id="presets"></div>
 
-        <div id="controls"></div>
+        <div id="controls"></div></details>
         <section class="readiness" id="readiness" data-state="checking" aria-live="polite">
           <div class="readinessHead"><b>کنترل کیفیت پیش از انتشار</b><span class="readinessScore" id="readinessScore">—</span></div>
           <ul id="readinessList"><li class="warn">در حال بررسی مدل…</li></ul>
@@ -594,21 +644,15 @@
       </div>
 
       <footer>
-        <div class="btnrow">
-          <button class="btn gold" id="btnTryOn">پرو همین فریم روی صورت</button>
-          <button class="btn gold" id="btnGlb">خروجی GLB</button>
-          <button class="btn" id="btnPng">عکس PNG</button>
-          <button class="btn" id="btnJson">JSON فریم</button>
+        <div class="actions">
+          <button class="btn gold" id="btnTryOn">پرو همین فریم</button>
+          <button class="btn" id="btnCatalog">افزودن به فهرست</button>
         </div>
         <div class="btnrow">
-          <button class="btn" id="btnCatalog">ذخیره در کاتالوگ</button>
-          <button class="btn" id="btnBatch">ساخت products.json</button>
           <label class="sw" style="padding: 0"><span>چرخش خودکار</span><input type="checkbox" id="toggleTurn" checked /><i></i></label>
-        </div>
-        <div class="btnrow">
-          <label class="sw" style="padding: 0"><span>زمینه</span><input type="checkbox" id="toggleGround" checked /><i></i></label>
-          <input type="color" id="bg" value="#12161b" style="width: 100%; height: 32px" />
-          <span class="kbd"><b>G</b> GLB · <b>J</b> JSON · <b>Space</b> چرخش</span>
+          <label class="sw" style="padding: 0"><span>زمینه</span><input type="checkbox" id="toggleGround" /><i></i></label>
+          <input type="color" id="bg" value="#a7b0b4" style="width: 100%; height: 32px" />
+
         </div>
       </footer>
     </aside>

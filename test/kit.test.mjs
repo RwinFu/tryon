@@ -202,8 +202,12 @@ test("applyFix: تغییرِ عرضِ عدسی، خطِ ترسیم‌شده و �
   const kit = buildFrameKit({ front: frontPhoto(), templeR: templePhoto(), templeL: templePhoto({ hingeLeft: false }) }, { lensW: 52 });
   const before = kit.decals.front.wMm;
   const pathBefore = kit.spec.lensPath[0];
+  const height = kit.spec.lensH;
   applyFix(kit, { lensW: 60 });
   assert.equal(kit.spec.lensW, 60);
+  assert.ok(Math.abs(kit.product.lensH - height * 60 / 52) < 0.1);
+  assert.deepEqual(kit.product.spec.lensPathR, kit.spec.lensPathR);
+  assert.deepEqual(kit.product.spec.lensPathL, kit.spec.lensPathL);
   const k = 60 / 52;
   assert.ok(Math.abs(kit.decals.front.wMm - before * k) < 0.6, "بافت باید هم‌مقیاس شود");
   const p = kit.spec.lensPath[0];

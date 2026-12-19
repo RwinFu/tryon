@@ -13,7 +13,7 @@ their own licenses and remain governed by them.
    Copyright 2023 The MediaPipe Authors. Full text in section A below.
 
 3) Vazirmatn — SIL Open Font License 1.1
-   Loaded from CDN for the demo page only; not redistributed in this repository.
+   Self-hosted WOFF2 files in site/fonts/. The license is in site/fonts/OFL.txt.
    Copyright © 2015 www.Rastikar.com — https://github.com/rastikerdar/vazirmatn
 
 4) 3D frame geometry — generated procedurally by src/frame/*. No third-party model

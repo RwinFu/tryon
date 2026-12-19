@@ -18,11 +18,11 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
  * ساختِ بافت از منبع‌های مختلف (URL، canvas، ImageData، <img>).
  * @returns {import("three").Texture|null}
  */
-export function makeTexture(THREE, source) {
+export function makeTexture(THREE, source, onLoad) {
   if (!source) return null;
   let tex = null;
   if (typeof source === "string") {
-    tex = new THREE.TextureLoader().load(source);
+    tex = new THREE.TextureLoader().load(source, onLoad);
   } else if (typeof ImageData !== "undefined" && source instanceof ImageData) {
     tex = textureFromImageData(THREE, source);
   } else if (source.data && source.width && source.height) {
@@ -93,7 +93,7 @@ function decalMaterial(THREE, tex, { metal = false, quality = "high" } = {}) {
  * @param {{paths?:Array, spec?:object}} ctx
  */
 export function frontDecal(THREE, decal, ctx = {}) {
-  const tex = makeTexture(THREE, decal.image);
+  const tex = makeTexture(THREE, decal.image, ctx.onTexture);
   if (!tex) return null;
   const w = decal.wMm || 130;
   const h = decal.hMm || 40;
@@ -227,7 +227,7 @@ function resample3(pts, N) {
  * @param {{image:any, side:'L'|'R', lengthMm?:number, heightMm?:number, taper?:number, profile?:object}} decal
  */
 export function templeDecal(THREE, decal, ctx = {}) {
-  const tex = makeTexture(THREE, decal.image);
+  const tex = makeTexture(THREE, decal.image, ctx.onTexture);
   if (!tex) return null;
   const raw = templePath(ctx.paths, decal.side || "R");
   if (!raw || raw.length < 4) return null;

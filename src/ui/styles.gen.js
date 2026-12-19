@@ -27,7 +27,7 @@ export default `/* ════════════════════�
   contain: layout paint;
 }
 :host([hidden]) {
-  display: none;
+  display: none !important;
 }
 * {
   box-sizing: border-box;
@@ -129,6 +129,7 @@ button {
   border-inline-end: 2px solid;
   border-bottom: 2px solid;
 }
+.stage.photo-mode .faceGuide,
 .stage.tracked .faceGuide {
   opacity: 0;
 }
@@ -181,6 +182,15 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 46%;
+}
+#close {
+  position: absolute;
+  z-index: 25;
+  inset-inline-start: 12px;
+  top: max(8px, env(safe-area-inset-top));
+}
+:host(.mode-overlay) .bar {
+  padding-inline-start: 64px;
 }
 .ghost {
   width: 44px;

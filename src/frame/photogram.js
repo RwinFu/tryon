@@ -640,7 +640,7 @@ function boxOf(pts) {
 
 /** چرخشِ دوخطیِ imageData حول مرکز (برای صاف‌کردنِ عکسِ کجِ گوشی) */
 export function rotateImageData(src, angleDeg, fill = [255, 255, 255, 255]) {
-  if (!angleDeg || Math.abs(angleDeg) < 0.05) return { data: src, width: src.width, height: src.height };
+  if (!angleDeg || Math.abs(angleDeg) < 0.05) return src;
   const w = src.width,
     h = src.height;
   const out = new Uint8ClampedArray(w * h * 4);
@@ -1118,7 +1118,7 @@ export function estimateAppearance(imageData, measured) {
   if (lb) {
     for (let y = Math.max(0, Math.round(lb.cy - lb.h * 0.3)); y <= Math.min(h - 1, Math.round(lb.cy + lb.h * 0.3)); y++)
       for (let x = Math.max(0, Math.round(lb.cx - lb.w * 0.3)); x <= Math.min(w - 1, Math.round(lb.cx + lb.w * 0.3)); x++)
-        if (!mask[y * w + x]) inner.push((y * w + x) * 4);
+        if (!mask[y * w + x] && data[(y * w + x) * 4 + 3] >= 128) inner.push((y * w + x) * 4);
   }
   if (inner.length > 20) {
     const lmIn = median(inner.map((i) => luma(data, i)));
@@ -1227,7 +1227,7 @@ export function frameFromImage(imageData, opts = {}) {
     if (Math.abs(a) < 25) angle = a;
   }
   if (Math.abs(angle) > 0.4) {
-    const rotated = rotateImageData(src, angle, [...first.seg.bg, 255]);
+    const rotated = rotateImageData(src, -angle, [...first.seg.bg, first.seg.mode === "alpha" ? 0 : 255]);
     const again = measure(rotated);
     if (again?.contours) {
       src = rotated;
@@ -1276,16 +1276,12 @@ export function frameFromImage(imageData, opts = {}) {
     bwL = boxOf(left);
   // مقیاس: عرضِ چاپیِ عدسی مبنا است (میانگینِ دو عدسی تا خطای چرخش کم شود)
   const lensWPx = Math.max(4, (bwR.w * 2 + bwL.w * 2) / 2);
-  let mmPerPx = lensWmm / lensWPx;
-  let dbnMm = opts.dbn || 0;
+  const mmPerPx = lensWmm / lensWPx;
+  // The printed bridge is a separate dimension. A highlight or a thick
+  // nasal rim can bias the gap without changing either lens's printed width.
   const gap = contourGap(right, left);
   const gapPx = Math.max(0.5, gap.dist);
-  if (!dbnMm) dbnMm = +clamp(gapPx * mmPerPx, 9, 26).toFixed(1);
-  else {
-    // اگر DBL را می‌دانیم، از آن هم مقیاس می‌گیریم و دو تخمین را میانگین می‌کنیم
-    const k2 = dbnMm / gapPx;
-    if (k2 > 0.2 && k2 < 2) mmPerPx = (mmPerPx + k2) / 2;
-  }
+  const dbnMm = opts.dbn || +clamp(gapPx * mmPerPx, 9, 26).toFixed(1);
 
   const toMm = (pts, origin) =>
     orientCCW(
@@ -1297,7 +1293,15 @@ export function frameFromImage(imageData, opts = {}) {
   const pathR = toMm(right, stR);
   const pathL = toMm(left, stL);
   const sizeR = boxOf(pathR);
-  const lensH = +sizeR.h.toFixed(1);
+  const sizeL = boxOf(pathL);
+  // Reject side views and broken segmentations before the UI clamps them
+  // into apparently plausible dimensions.
+  for (const size of [sizeR, sizeL]) {
+    const aspect = size.h / (size.w * 2);
+    if (!(aspect >= 0.28 && aspect <= 1.16) || Math.abs(size.w * 2 / lensWmm - 1) > 0.22)
+      return { ok: false, reason: "invalid-front" };
+  }
+  const lensH = +((sizeR.h + sizeL.h) / 2).toFixed(1);
 
   // ۴) ضخامتِ رینگ از نوارِ واقعی (نه از حدس)
   const bandR = rimBand(mask, w2, h2, right, stR.cx, stR.cy);
