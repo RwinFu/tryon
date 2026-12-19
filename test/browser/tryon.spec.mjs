@@ -89,7 +89,7 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
       baseURL: location.origin,
       quality: "high",
       deepLink: false,
-      features: { hairLayer: false, fitSheet: true, pd: true, snapshot: true, thumbnails: false },
+      features: { hairLayer: false, faceScan: true, fitSheet: true, pd: true, snapshot: true, thumbnails: false },
       products: [
         {
           id: "square",
@@ -212,6 +212,8 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
   await expect
     .poll(() => page.evaluate(() => api.el.tracker.pose?.scale || 0))
     .toBeGreaterThan(0);
+  await page.locator("virtual-tryon #scanFit").click();
+  expect(await page.evaluate(() => api.el.faceScan.active)).toBe(true);
   await page.evaluate(() => cleanupCamera());
   expect(errors).toEqual([]);
 });
@@ -417,6 +419,7 @@ test("professional scan UI: real MediaPipe landmarks → stages, table, 3D previ
   expect(scanned.done).toBe(true);
   expect(scanned.stages).toEqual(["position", "still", "measure", "done"]);
   expect(scanned.report.frames).toBeGreaterThan(10);
+  expect(await page.evaluate(() => api.el.stage.seat.report.scanBridge)).toBe(scanned.report.bridge);
   // اعدادِ اپتومتری باید در محدودهٔ انسانی باشند
   expect(scanned.report.pd).toBeGreaterThan(50);
   expect(scanned.report.pd).toBeLessThan(78);
@@ -571,7 +574,7 @@ test("three product photos keep both lens outlines and textures after two correc
   await page.goto("/studio.html");
   await page.waitForFunction(() => document.getElementById("btnKit").onclick);
   await page.locator("summary").filter({ hasText: "چند عکس" }).click();
-  for (const [id, file] of [["kitFront", "arvin-spiderman-v4"], ["kitTR", "arvin-temple-v1"], ["kitTL", "arvin-temple-short-v3"]]) {
+  for (const [id, file] of [["kitFront", "arvin-spiderman-v4"], ["kitTRCamera", "arvin-temple-v1"], ["kitTL", "arvin-temple-short-v3"]]) {
     await page.locator("#kitOut").evaluate(el => { el.textContent = ""; });
     await page.locator("#" + id).setInputFiles("assets/samples/" + file + ".png");
     await expect(page.locator("#kitOut")).toContainText("دریافت", { timeout: 15000 });

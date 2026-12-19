@@ -358,9 +358,10 @@ export class Stage {
   seatFor(pose) {
     const spec = this.product?.spec || this.product;
     if (!spec || !pose) return null;
-    if (this._seatSpec !== spec) {
+    if (this._seatSpec !== spec || this._seatScan !== this.scanFit) {
+      this._seatScan = this.scanFit;
       this._seatSpec = spec;
-      this._seatOffsets = seatOffsetsFor(spec);
+      this._seatOffsets = seatOffsetsFor(spec, this.scanFit);
     }
     if (!this._seatOffsets) return null;
     try {

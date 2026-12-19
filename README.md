@@ -84,7 +84,7 @@ lib/                   MediaPipe tasks-vision + مدل‌ها (میزبانی م
 # Node.js 20.9+ (توسعه و تست)
 npm ci
 npm run build     # dist/tryon.js (حدود ۲۸۶KB gzip) + dist/studio.js
-npm test          # ۱۵۹ تست: هندسه، منبع کاتالوگ، فیت، ردیابی، GLB، عکس‌سنجی و DOM
+npm test          # ۱۶۰ تست: هندسه، منبع کاتالوگ، فیت، ردیابی، GLB، عکس‌سنجی و DOM
 npm run dev       # سرور محلی روی :8080 (دمو + استودیو)
 npm run bake      # assets/frames/*.glb (خروجی تولیدی؛ در گیت نمی‌آید)
 npm run size      # اندازهٔ خام/gzip/brotli فایل‌های نهایی

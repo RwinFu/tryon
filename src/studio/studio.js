@@ -371,7 +371,7 @@ async function preview(products) {
     else tryOnPreview = init({
       mode: "overlay", lang: "fa", products, deepLink: false,
       baseURL: new URL(".", location.href).href.replace(/\/$/, ""),
-      brand: { name: "پرو عینک" }, features: { cart: false },
+      brand: { name: "پرو عینک" }, features: { cart: false, faceScan: true },
     });
     tryOnPreview.select(products[0].id);
     tryOnPreview.open();
@@ -416,6 +416,9 @@ $("#btnCatalog").onclick = () => {
     const p = currentProduct();
     if (savedFrames().some(item => item.id === p.id) && !confirm("مدل قبلی با کد " + p.id + " جایگزین شود؟")) return;
     saveFrame(p);
+    if (state.kit) {
+      for (const key of Object.keys(kitPhotos)) kitPhotos[key] = null;
+    }
     showLibrary();
     libraryMessage("«" + p.name + "» در این مرورگر ذخیره شد.");
   } catch {
@@ -829,20 +832,34 @@ void buildFrame;
 
 /* ── خط تولیدِ ۳ عکس (kit.js) — همان موتورِ build.html، در خودِ استودیو ──── */
 const kitPhotos = { front: null, templeR: null, templeL: null };
+const pendingKit = new Map();
 async function kitLoad(input, key) {
   const file = input.files?.[0];
   if (!file) return;
+  pendingKit.set(key, file);
+  kitPhotos[key] = null;
+  $("#btnKit").disabled = true;
+  setDraftEnabled(false);
+  $("#kitOut").textContent = "در حال خواندن عکس…";
   try {
     const { data } = await toImageData(file, 1600);
+    if (pendingKit.get(key) !== file) return;
     kitPhotos[key] = data;
-    $("#kitOut").textContent = "عکس دریافت شد. با عکس جلو هم می‌توانید مدل را بسازید.";
+    const names = { front: "جلو", templeR: "دستهٔ راست", templeL: "دستهٔ چپ" };
+    $("#kitOut").textContent = "دریافت شد · " + Object.keys(names).filter(k => kitPhotos[k]).map(k => names[k]).join("، ");
+    input.value = "";
   } catch (e) {
-    toast("خطا در خواندن عکس: " + e.message);
+    if (pendingKit.get(key) === file) $("#kitOut").textContent = "عکس باز نشد. دوباره انتخاب کنید.";
+  } finally {
+    if (pendingKit.get(key) === file) pendingKit.delete(key);
+    $("#btnKit").disabled = pendingKit.size > 0;
   }
 }
 for (const [sel, key] of [["#kitFront", "front"], ["#kitTR", "templeR"], ["#kitTL", "templeL"]]) {
   const el = $(sel);
   if (el) el.onchange = () => kitLoad(el, key);
+  const camera = $(sel + "Camera");
+  if (camera) camera.onchange = () => kitLoad(camera, key);
 }
 
 function kitReportHtml(kit) {

@@ -111,3 +111,16 @@ test("گروهِ سرِ نامرئی ورقهٔ صورت را همراهِ دی�
   assert.equal(face.material.colorWrite, false, "ورقهٔ صورت نباید رنگ بنویسد");
   assert.equal(face.material.depthWrite, true, "ورقهٔ صورت باید عمق بنویسد");
 });
+
+test("scan adjusts bridge height within vertex limits without contaminating the default seat", () => {
+  const spec = toEngineSpec(CATALOG[0]);
+  const original = seatOffsetsFor(spec);
+  const fit = (bridge, confidence = 90) => seatOffsetsFor(spec, { bridge, confidence: { bridge: confidence } });
+  assert.equal(fit(18, 30), original);
+  assert.ok(fit(12).oy < fit(25).oy);
+  for (const seat of [fit(12), fit(25)]) {
+    assert.ok(seat.report.vd >= SEAT.vdMin - 0.05 && seat.report.vd <= SEAT.vdMax + 0.05);
+  }
+  assert.equal(seatOffsetsFor(spec), original);
+  assert.equal(original.report.scanBridge, undefined);
+});

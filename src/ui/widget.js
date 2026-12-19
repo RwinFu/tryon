@@ -115,6 +115,7 @@ export class VirtualTryOn extends Native {
     <div class="scanline"></div>
     <div class="bar">
       <button class="ghost wide" id="camReturn" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5h3.2L8.4 6h7.2l1.7 2.5h3.2v10H3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>${L("liveCam")}</span></button>
+      ${f.faceScan ? `<button class="ghost wide" id="scanFit" type="button" hidden>${L("scanFace")}</button>` : ""}
       <span class="mark" id="mark"></span>
     </div>
     <div class="status" id="status" data-state="idle" role="status" aria-live="polite"><span></span></div>
@@ -151,10 +152,10 @@ export class VirtualTryOn extends Native {
 ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
     <h3 id="sheetTitle">${L("fitTitle")}</h3>
     <p class="lead">${L("fitLead")}</p>
+    ${f.faceScan ? '<div id="shapeBox"></div>' : ""}
     <div class="specgrid" id="specGrid"></div>
     <div id="fitRows"></div>
     <div id="pdBox"></div>
-    ${f.faceScan ? '<div id="shapeBox"></div>' : ""}
     <div class="rowEnd"><button class="btn" id="sheetClose" type="button">${L("close")}</button></div>
   </section>` : ""}
 </div>`;
@@ -783,6 +784,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.ctx.cv.drawImage(v, 0, 0, this.el.cv.width, this.el.cv.height);
     const pose = tr.process(now, now - (this.lastInfer || 0) > 240);
     if (pose) {
+      if (this.$("scanFit")) this.$("scanFit").hidden = false;
       this.el.stage.classList.add("tracked");
       this.pose = pose;
       if (now - (this.lastInfer || 0) > 700 && this.cfg.features.lightMatch) {
@@ -799,9 +801,13 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.ctx.oc.clearRect(0, 0, this.el.oc.width, this.el.oc.height);
       this.stage.drawFaceOcclusion(this.ctx.oc, pose);
       if (this.cfg.features.hairLayer && this.hairCv?.width) this.stage.drawHairLayer(this.ctx.oc, this.hairCv);
-      if (!tr.missStreak) this.collect(pose);
+      if (!tr.missStreak && (!this.scanner.active || this.lastScanPose !== pose)) {
+        this.lastScanPose = this.scanner.active ? pose : null;
+        this.collect(pose);
+      }
       this.maybeHint(pose);
     } else {
+      this.clearScanFit();
       this.el.stage.classList.remove("tracked");
       this.pose = null;
       this.samples = [];
@@ -895,7 +901,18 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       if (res?.report) {
         this.scan.stop();
         this.faceShape = res.report;
+        const { bridge, confidence } = res.report;
+        this.stage.scanFit = confidence.bridge >= 70 && bridge >= 8 && bridge <= 32
+          ? { bridge, confidence: { bridge: confidence.bridge } } : null;
+        this.stage.place(pose);
         this.renderScanResult(res.report, pose);
+        const note = document.createElement("p");
+        note.className = "lead";
+        const applied = this.stage.seat?.report?.scanBridge != null;
+        note.textContent = this.cfg.lang === "fa"
+          ? (applied ? "ارتفاع فریم با عرض تخمینی پل بینی تنظیم شد." : "تنظیم معمول فریم حفظ شد.")
+          : (applied ? "Frame height adjusted using estimated bridge width." : "Standard frame placement retained.");
+        this.$("shapeBox")?.prepend(note);
         this.emit("faceshape", res.report);
         this.emit("facescan", res.report);
       }
@@ -1105,6 +1122,9 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.$("camReturn")?.addEventListener("click", () => this.resumeCamera());
     this.$("addToCart")?.addEventListener("click", () => this.addToCart());
     this.$("close")?.addEventListener("click", () => this.close());
+    this.$("scanFit")?.addEventListener("click", () => {
+      if (this.state === "live" && !this.faceScan.active) this.runFaceScan();
+    });
     this.$("sheetClose")?.addEventListener("click", () => this.openSheet(false));
     // انتخابِ فریم با واگذاریِ رویداد (کارت‌ها از نو ساخته می‌شوند)
     this.el.rail.addEventListener("click", (e) => {
@@ -1212,6 +1232,18 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     } else this.pdSync?.();
   }
 
+  clearScanFit() {
+    const button = this.$("scanFit");
+    if (button) button.hidden = true;
+    this.lastScanPose = null;
+    if (this.stage) this.stage.scanFit = null;
+    if (this.faceScan?.active) {
+      this.faceScan.cancel();
+      this.scan.stop();
+      this.openSheet(false);
+    }
+  }
+
   runFaceScan() {
     if (!this.cfg.features.faceScan) return;
     if (!this.pose) return this.hint(t(this.cfg.lang, "needCamera"), true);
@@ -1225,6 +1257,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       delete box.dataset.scanUi;
       box.innerHTML = "";
     }
+    this.el.sheet.scrollTop = 0;
     this._scanUiKey = "";
     let last = 0;
     const tick = setInterval(() => {
@@ -1355,6 +1388,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       // original image drawn at 1:1 (which used to crop large uploads).
       this.ctx.cv.drawImage(r.canvas, 0, 0);
       this.el.stage.style.setProperty("--vt-mirror", "1");
+      this.clearScanFit();
       this.el.stage.classList.add("photo-mode");
       this.pose = r.pose;
       this.state = "photo";
@@ -1507,6 +1541,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.hidden = true;
     this.wasLive = false;
     this._loopScheduled = false;
+    this.clearScanFit();
     const wasStarting = this.starting;
     this.starting = false;
     if (wasStarting) {

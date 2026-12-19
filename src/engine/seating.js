@@ -466,7 +466,17 @@ const OFFSET_CACHE = new WeakMap();
  * آفستِ نشستنِ فریم در فضایِ سر (mm) — مستقل از تصویر، فقط تابعِ هندسهٔ فریم.
  * مدلِ سر کانونیک است، پس یک‌بار برای هر spec حساب و کش می‌شود.
  */
-export function seatOffsetsFor(spec) {
+export function seatOffsetsFor(spec, scan = null) {
+  // A wider bridge can settle lower. Limit this preference to 1 mm and
+  // re-solve contact and vertex clearance instead of shifting the mesh.
+  if (scan && scan.confidence?.bridge >= 70 && scan.bridge >= 8 && scan.bridge <= 32 && spec?.dbn > 0) {
+    const shift = clamp2((spec.dbn - scan.bridge * 0.96) * 0.22, -1, 1);
+    const seat = seatOnHead({ fit: CANON_STUB, spec, pupilLift: SEAT.pupilLift + shift });
+    if (seat) {
+      seat.report.scanBridge = scan.bridge;
+      return seat;
+    }
+  }
   if (!spec || typeof spec !== "object") return null;
   const hit = OFFSET_CACHE.get(spec);
   if (hit) return hit;
