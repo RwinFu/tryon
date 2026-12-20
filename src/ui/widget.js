@@ -11,7 +11,7 @@ import { seatRows } from "../engine/seating.js";
 import { FaceMeshScan, SHAPE_COPY, classifyShape, fitReport, recommend } from "../engine/fit.js";
 import { FaceScan, headMeshFromLandmarks, suggestSize } from "../engine/face-scan.js";
 import { packGLB, GLB_MIME } from "../frame/glb.js";
-import { CATALOG, toEngineSpec, assetFidelity } from "../frame/catalog.js";
+import { CATALOG, toEngineSpec, assetFidelity } from "../frame/retail.js";
 import { renderThumbnails } from "../engine/thumbs.js";
 import { t } from "../ui/i18n.js";
 import cssText from "./styles.gen.js";
@@ -112,7 +112,7 @@ export class VirtualTryOn extends Native {
     <canvas id="oc"></canvas>
     <canvas id="mesh"></canvas>
     <div class="faceGuide" aria-hidden="true"><span></span></div>
-    <div class="scanline"></div>
+
     <div class="bar">
       <button class="ghost wide" id="camReturn" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5h3.2L8.4 6h7.2l1.7 2.5h3.2v10H3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>${L("liveCam")}</span></button>
       ${f.faceScan ? `<button class="ghost wide" id="scanFit" type="button" hidden>${L("scanFace")}</button>` : ""}
@@ -122,7 +122,14 @@ export class VirtualTryOn extends Native {
     <div class="hint" id="hint" role="status" aria-live="polite"></div>
   </div>
 
+  ${f.faceScan ? `<div id="scanDock" hidden>
+    <div><strong id="scanLabel"></strong><b id="scanPct"></b></div>
+    <progress id="scanMeter" max="1" value="0" aria-label="${L("scanFace")}"></progress>
+    <span id="scanHint" role="status"></span>
+    <button id="cancelScan" type="button">${c.lang === "fa" ? "لغو اسکن" : "Cancel scan"}</button>
+  </div>` : ""}
   <div class="shelf" part="shelf">
+    ${f.faceScan ? `<button id="scanDetails" hidden type="button">${c.lang === "fa" ? "✓ مشاهدهٔ نتیجهٔ اسکن" : "✓ View scan results"}</button>` : ""}
     <div class="shelfHead">
       <span class="prod" id="pName">${L("selectFrame")}</span>
       <span class="price" id="pPrice"></span>
@@ -333,17 +340,19 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       b.title = label;
       b.setAttribute("aria-label", label);
       b.innerHTML = ICONS[p.shape] || ICONS.square;
-      if (this.cfg.catalogImages && /^AR-1[0-9]{2}$/.test(p.id)) {
+      if (p.productImage && this.cfg.features.thumbnails) {
         const image = new Image();
         image.alt = "";
+        image.referrerPolicy = "no-referrer";
         image.decoding = "async";
-        image.onload = () => b.replaceChildren(image);
-        image.src = this.cfg.catalogImages + p.id + ".webp";
+        image.onerror = () => { b.textContent = p.modelCode || p.name; };
+        b.replaceChildren(image);
+        image.src = p.productImage;
       }
       rail.appendChild(b);
       return b;
     });
-    if (this.cfg.features.thumbnails && !this.cfg.catalogImages && this.products.length > 1) this.makeThumbs();
+    if (this.cfg.features.thumbnails && !this.products.some(p => p.productImage) && this.products.length > 1) this.makeThumbs();
   }
 
   /** تامبنیل‌ها از همان هندسهٔ سه‌بعدی رندر می‌شوند → فروشگاه لازم نیست عکس محصول آپلود کند */
@@ -472,15 +481,14 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       : esc(p.size || "");
     this.setFitLine();
     const mark = this.root.querySelector(".gateMark");
-    if (mark && this.cfg.catalogImages) {
-      mark.innerHTML = ICONS[p.shape] || ICONS.square;
-      if (/^AR-1[0-9]{2}$/.test(p.id)) {
-        const img = new Image();
-        img.alt = "";
-        img.onload = () => { if (this.product === p) mark.replaceChildren(img); };
-        img.src = this.cfg.catalogImages + p.id + ".webp";
-      }
-    }
+    if (mark && p.productImage) {
+      const img = new Image();
+      img.alt = p.modelCode || p.name;
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => { if (this.product === p) mark.textContent = img.alt; };
+      mark.replaceChildren(img);
+      img.src = p.productImage;
+    } else if (mark) mark.innerHTML = ICONS[p.shape] || ICONS.square;
     const gp = this.$("gateProduct");
     if (gp) {
       gp.hidden = false;
@@ -824,7 +832,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         this.lastScanPose = this.scanner.active ? pose : null;
         this.collect(pose);
       }
-      this.maybeHint(pose);
+      if (!this.faceScan.active) this.maybeHint(pose);
     } else {
       this.clearScanFit();
       this.el.stage.classList.remove("tracked");
@@ -843,7 +851,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.hairCv = this.hairCv || document.createElement("canvas");
       tr.segmentHair(this.hairCv);
     }
-    if (this.cfg.features.faceScan) this.scan.draw(pose);
+    if (this.cfg.features.faceScan) this.scan.draw(pose, this.scanProgress, !!this.scanQuality?.ok);
     // schedule next frame - use rVFC if available for better sync
     if (this.tracker?.camera?.video?.requestVideoFrameCallback) {
       this.frameRequest = this.tracker.camera.video.requestVideoFrameCallback(() => this.loop());
@@ -918,7 +926,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.scanQuality = res?.quality;
       this.renderScanProgress(res);
       if (res?.report) {
-        this.scan.stop();
+        this.endScan(true);
         this.faceShape = res.report;
         const { bridge, confidence } = res.report;
         this.stage.scanFit = confidence.bridge >= 70 && bridge >= 8 && bridge <= 32
@@ -940,45 +948,21 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
 
   /** نوارِ پیشرفتِ سه‌مرحله‌ای + دلیلِ رد شدنِ فریم (فارسی) */
   renderScanProgress(res) {
-    const box = this.$("shapeBox");
-    if (!box || res?.stage === "done") return;
-    const L = (k, f) => t(this.cfg.lang, k, f);
-    const stage = res?.stage || "position";
-    // هر فریم DOM را دوباره نمی‌سازیم؛ فقط وقتی مرحله یا درصد عوض شود
-    const pct = Math.round((res?.progress || 0) * 100);
-    if (this._scanUiKey === stage + ":" + pct && box.dataset.scanUi) return;
-    this._scanUiKey = stage + ":" + pct;
-    const steps = [
-      ["position", L("scanStepPosition")],
-      ["still", L("scanStepStill")],
-      ["measure", L("scanStepMeasure")],
-    ];
-    const idx = steps.findIndex((s2) => s2[0] === stage);
-    const q = res?.quality;
-    const hint = q && !q.ok ? L("scanHint_" + (q.reasons[0] || "noface")) : "";
-    if (!box.dataset.scanUi) {
-      box.dataset.scanUi = "1";
-      box.innerHTML = `<div class="field scanSteps" id="scanSteps"></div>
-        <div class="field"><label><span id="scanLabel"></span><b id="scanPct">0%</b></label>
-        <div class="bar"><i id="scanBar"></i></div><p class="lead" id="scanHint" style="margin:6px 0 0"></p></div>`;
-    }
-    const stepsBox = box.querySelector("#scanSteps");
-    if (stepsBox)
-      stepsBox.innerHTML = steps
-        .map(([k, label], i) => `<span class="step ${i < idx ? "ok" : i === idx ? "now" : ""}">${esc(label)}</span>`)
-        .join('<i class="sep"></i>');
-    const p = box.querySelector("#scanPct");
-    if (p) p.textContent = pct + "%";
-    const bar = box.querySelector("#scanBar");
-    if (bar) bar.style.width = pct + "%";
-    const lab = box.querySelector("#scanLabel");
-    if (lab) lab.textContent = steps[Math.max(0, idx)][1];
-    const hi = box.querySelector("#scanHint");
-    if (hi) hi.textContent = hint || L("scanKeepStill");
-    if (hint) this.hint(hint);
+    if (!this.$("scanDock") || res?.stage === "done") return;
+    const quality = res?.quality;
+    const key = quality && !quality.ok ? "scanHint_" + (quality.reasons[0] || "noface") : "scanKeepStill";
+    const pct = Math.min(99, Math.floor((res?.progress || 0) * 100));
+    const signature = [res?.stage, key, pct].join(":");
+    if (this._scanUiKey === signature) return;
+    this._scanUiKey = signature;
+    const step = { position:"scanStepPosition", still:"scanStepStill", measure:"scanStepMeasure" };
+    this.$("scanLabel").textContent = t(this.lang, step[res?.stage] || step.position);
+    this.$("scanPct").textContent = (pct / 100).toLocaleString(this.lang,{style:"percent"});
+    this.$("scanMeter").value = res?.progress || 0;
+    const hint = t(this.lang,key);
+    if (this.$("scanHint").textContent !== hint) this.$("scanHint").textContent = hint;
   }
 
-  /** نمایشِ سه‌بعدیِ مشِ اسکن (نمایش سیمی با سایه‌زنی، بدون رندرر دوم) */
   drawScanMesh(canvas, mesh, yawDeg = 24) {
     if (!canvas || !mesh?.triangles) return;
     const dpr = Math.min(2, self.devicePixelRatio || 1);
@@ -1098,7 +1082,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 3000);
     });
-    this.hint(L("shapeDone") + " · " + fa(report.pd) + " mm", true);
+
   }
 
   renderShapeResult(res, target) {
@@ -1123,7 +1107,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       });
     });
     this.cards?.forEach((c, i) => c.classList.toggle("rec", this.recommended.includes(String(this.products[i].id))));
-    this.hint(t(this.cfg.lang, "shapeDone") + " · " + info.label, true);
+
   }
 
   /* ─────────────────────────── تعامل ────────────────────────────── */
@@ -1141,6 +1125,12 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.$("camReturn")?.addEventListener("click", () => this.resumeCamera());
     this.$("addToCart")?.addEventListener("click", () => this.addToCart());
     this.$("close")?.addEventListener("click", () => this.close());
+    this.$("scanDetails")?.addEventListener("click", () => {
+      this.openSheet(true);
+      this.el.sheet.scrollTop = 0;
+      this.$("sheetClose").focus({preventScroll:true});
+    });
+    this.$("cancelScan")?.addEventListener("click", () => this.endScan(false));
     this.$("scanFit")?.addEventListener("click", () => {
       if (this.state === "live" && !this.faceScan.active) this.runFaceScan();
     });
@@ -1172,7 +1162,8 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       if (this.hidden || this.cfg.mode !== "overlay") return;
       const sheetOpen = this.el.sheet?.classList.contains("open");
       if (event.key === "Escape") {
-        if (sheetOpen) this.openSheet(false);
+        if (this.faceScan.active) this.endScan(false);
+        else if (sheetOpen) this.openSheet(false);
         else this.close();
       }
       if (event.key !== "Tab") return;
@@ -1209,11 +1200,6 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const open = force !== undefined ? force : !s.classList.contains("open");
     s.classList.toggle("open", open);
     if (open) this.renderFitSheet();
-    else if (this.faceScan?.active) {
-      this.faceScan.cancel();
-      this.scan.stop();
-      this.el.stage.classList.remove("scanning");
-    }
     return open;
   }
 
@@ -1273,58 +1259,50 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     } else this.pdSync?.();
   }
 
+  endScan(done) {
+    clearTimeout(this.scanTimeout);
+    if (!done) this.faceScan.cancel();
+    this.scan.stop(done ? 380 : 100);
+    this.el.wrap.classList.remove("measuring");
+    this.$("scanDock").hidden = true;
+    this.$("scanDetails").hidden = !done;
+    this.$("scanFit").focus({preventScroll:true});
+  }
+
   clearScanFit() {
-    const button = this.$("scanFit");
-    if (button) button.hidden = true;
-    this.lastScanPose = null;
     if (this.stage) this.stage.scanFit = null;
-    if (this.faceScan?.active) {
-      this.faceScan.cancel();
-      this.scan.stop();
+    this.lastScanPose = null;
+    if (!this.$("scanFit")) return;
+    if (this.faceScan?.active) this.endScan(false);
+    this.$("scanFit").hidden = true;
+    this.$("scanDetails").hidden = true;
+    if (this.faceScan.done) {
+      this.faceScan.reset();
+      this.faceShape = this.scanMesh = null;
+      this.$("shapeBox").replaceChildren();
       this.openSheet(false);
     }
   }
 
   runFaceScan() {
-    if (!this.cfg.features.faceScan) return;
+    if (!this.cfg.features.faceScan || this.faceScan.active) return;
     if (!this.pose) return this.hint(t(this.cfg.lang, "needCamera"), true);
+    this.openSheet(false);
     this.faceScan.start(performance.now());
-    this.scanner = this.faceScan;
-    this.scan.start(4200);
-    this.el.stage.classList.add("scanning");
-    this.openSheet(true);
-    const box = this.$("shapeBox");
-    if (box) {
-      delete box.dataset.scanUi;
-      box.innerHTML = "";
-    }
-    this.el.sheet.scrollTop = 0;
+    this.scan.start();
+    this.scanProgress = 0;
+    this.scanQuality = null;
     this._scanUiKey = "";
-    let last = 0;
-    const tick = setInterval(() => {
-      const now = performance.now();
-      const q = this.scanQuality;
-      if (q && now - last > 900) {
-        last = now;
-        this.maybeHint(this.pose);
-      }
-      if (!this.faceScan.active) {
-        clearInterval(tick);
-        clearTimeout(to);
-        this.el.stage.classList.remove("scanning");
-      }
-    }, 140);
-    const to = setTimeout(() => {
-      clearInterval(tick);
-      this.faceScan.cancel();
-      this.scan.stop();
-      this.el.stage.classList.remove("scanning");
-      const b = this.$("shapeBox");
-      if (b && !this.faceScan.report) {
-        delete b.dataset.scanUi;
-        b.innerHTML = `<div class="err">${esc(t(this.cfg.lang, "scanFail"))}</div>`;
-      }
-    }, 14000);
+    this.el.wrap.classList.add("measuring");
+    this.el.wrap.style.setProperty("--scan-space", this.el.wrap.querySelector(".shelf").offsetHeight + "px");
+    this.$("scanDetails").hidden = true;
+    this.$("scanDock").hidden = false;
+    this.$("cancelScan").focus({preventScroll:true});
+    this.renderScanProgress({stage:"position",progress:0});
+    this.scanTimeout = setTimeout(() => {
+      this.endScan(false);
+      this.hint(t(this.lang,"scanFail"),true);
+    }, 24000);
   }
 
   /* ─────────────────────────── عکس و خرید ───────────────────────── */
@@ -1641,6 +1619,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
   disconnectedCallback() {
     if (this.destroyed) return;
     this.destroyed = true;
+    clearTimeout(this.scanTimeout);
     this.dead = true;
     this.stopLoop();
     this._resizeObs?.disconnect?.();

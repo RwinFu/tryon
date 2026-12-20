@@ -361,13 +361,14 @@ export class FaceScan {
           this.stillSince = t;
         }
       } else this.stable = 0;
-      this.progress = clamp(this.stable / Math.max(6, fps * 0.25), 0, 0.12);
+      this.progress = 0.12 * clamp(this.stable / Math.max(6, Math.round(fps * 0.25)), 0, 1);
       return this._out();
     }
     // مرحلهٔ ۲: بی‌حرکتیِ کامل (تا نیم‌ثانیه بدون حرکتِ محسوس)
     if (this.stage === "still") {
       if (!q.ok) {
         this.stage = "position";
+        this.progress = 0;
         this.stable = 0;
         return this._out();
       }

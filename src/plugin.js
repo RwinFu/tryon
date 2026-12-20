@@ -10,7 +10,7 @@
  * هیچ‌چیز در این فایل به سرور نیاز ندارد؛ همه‌چیز سمت مرورگر.
  */
 import { VirtualTryOn, DEFAULT_CONFIG } from "./ui/widget.js";
-import { CATALOG, CATALOG_BY_ID, toEngineSpec, FACE_SHAPES } from "./frame/catalog.js";
+import { CATALOG, CATALOG_BY_ID, toEngineSpec, FACE_SHAPES } from "./frame/retail.js";
 import { buildFrame } from "./frame/geometry.js";
 import { frameKey } from "./frame/index.js";
 import { FINISHES } from "./frame/materials.js";

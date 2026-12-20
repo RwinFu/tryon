@@ -31,7 +31,7 @@ test("dist/tryon.js در مرورگر شبیه‌سازی‌شده بالا می
     `<!doctype html><html lang="fa" dir="rtl"><head>
        <script src="/tryon.js" data-tryon-products="/products.json" data-tryon-accent="#ff0066"></script>
      </head><body>
-       <div id="slot" data-tryon data-tryon-mode="inline" data-tryon-sku="AR-104"></div>
+       <div id="slot" data-tryon data-tryon-mode="inline" data-tryon-sku="AR-105"></div>
        <button id="b" data-tryon-open data-tryon-sku="AR-201">پرو</button>
      </body></html>`,
     { url: "https://shop.test/product/1", runScripts: "outside-only" },
@@ -56,8 +56,8 @@ test("dist/tryon.js در مرورگر شبیه‌سازی‌شده بالا می
   assert.ok(el.shadowRoot.querySelector("style"), "CSS داخل بیلد نیست");
   assert.equal(el.cfg.brand.accent, "#ff0066", "تنظیمات تگ script اعمال نشد");
   // SKU روی اسلات باید از کاتالوگ فروشنده مدل درست را در ابتدا انتخاب کند.
-  assert.ok(el.products.length >= 1 && el.products.some((p) => p.id === "AR-104"), "اسلات با sku فیلتر نشد");
-  assert.equal(el.product.id, "AR-104", "محصول اولیه از sku انتخاب نشد");
+  assert.ok(el.products.length >= 1 && el.products.some((p) => p.id === "AR-105"), "اسلات با sku فیلتر نشد");
+  assert.equal(el.product.id, "AR-105", "محصول اولیه از sku انتخاب نشد");
 
   // کلیک روی دکمه نباید صفحه را بشکند (WebGL در jsdom نیست → مسیر خطا مدیریت شود)
   window.document.getElementById("b").dispatchEvent(new window.Event("click", { bubbles: true, cancelable: true }));
@@ -100,7 +100,7 @@ test("dist/tryon-loader.js: با کلیک روی دکمه، موتور اصلی 
   assert.ok(!/WebGLRenderer/.test(src), "three داخل لودر نباید باشد");
   const dom = new JSDOM(
     `<!doctype html><html><head><script id="ld" src="https://shop.test/tryon/dist/tryon-loader.js" data-tryon-products="/tryon/products.json" data-tryon-accent="#ff0066"></script></head>
-     <body><button id="b" class="tryon-btn" data-tryon-open data-tryon-sku="AR-104">پرو</button></body></html>`,
+     <body><button id="b" class="tryon-btn" data-tryon-open data-tryon-sku="AR-105">پرو</button></body></html>`,
     { url: "https://shop.test/products/x", runScripts: "outside-only" },
   );
   const { window } = dom;

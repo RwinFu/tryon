@@ -133,27 +133,6 @@ button {
 .stage.tracked .faceGuide {
   opacity: 0;
 }
-.scanline {
-  position: absolute;
-  z-index: 4;
-  inset-inline: 14%;
-  top: 20%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(245, 241, 234, 0.7), transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.3s;
-}
-.stage.scanning .scanline {
-  opacity: 1;
-  animation: sweep 2.4s ease-in-out infinite;
-}
-@keyframes sweep {
-  50% {
-    transform: translateY(190px);
-  }
-}
-
 /* ── نوارِ بالا: بستن + نامِ برند ─────────────────────────────────── */
 .bar {
   position: absolute;
@@ -1042,4 +1021,28 @@ table.scanTable td:last-child {
 :host([theme="light"]) .fitline[data-state="bad"] {color:#973529;}
 :host([theme="light"]) .stage .mark {color:white;text-shadow:0 1px 5px #000;}
 :host([theme="light"]) .gate .priv {color:#5d5851;}
+
+/* Keep the camera rectangle stable while the scanner replaces the shelf. */
+.measuring .shelf { visibility:hidden; pointer-events:none; }
+.measuring .stage :is(#gl,#oc,#sh,.bar,.hint,.status,.faceGuide) {visibility:hidden;}
+#scanDock:not([hidden]) {
+  position:absolute; inset-inline:0; bottom:0; height:var(--scan-space);
+  z-index:9; display:grid; align-content:center; gap:9px; padding:12px 20px;
+  background:#0b1c21; color:#edfffc; overflow:auto;
+}
+#scanDock>div {display:flex;justify-content:space-between;font-size:15px;}
+#scanMeter {width:100%;height:7px;accent-color:#5effdb;border:0;border-radius:8px;overflow:hidden;}
+#scanMeter::-webkit-progress-bar {background:#294449;}
+#scanMeter::-webkit-progress-value {background:#5effdb;}
+#scanPct {color:#5effdb;}
+#scanHint {font-size:13px;line-height:1.55;}
+#cancelScan,#scanDetails {min-height:44px;font-size:13px;font-weight:700;border-radius:12px;}
+#cancelScan {color:#d9f9f4;border:1px solid #47716d;}
+#scanDetails {background:#d9faf0;color:#115e50;}
+#sheetClose {min-height:44px;}
+.sheet .rowEnd {position:sticky;bottom:0;background:var(--vt-shelf);padding:4px;}
+.card {font-size:10px;overflow-wrap:anywhere;overflow:hidden;}
+@media (max-height:520px) and (min-width:560px) {
+  :host(.mode-overlay) #scanDock:not([hidden]) {inset-inline-start:auto; width:clamp(202px,34vw,310px);height:100%;padding:12px;}
+}
 `;

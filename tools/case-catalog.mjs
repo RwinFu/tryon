@@ -29,7 +29,7 @@ const METADATA = [
   "glb", "glbOffset", "glbRotation", "glbScale", "widthMM", "colors",
 ];
 
-const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", get("out", "products.json"));
+const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", get("out", "templates.json"));
 const products = CATALOG.filter((p) => !only.length || only.includes(p.id)).map((p) => {
   const spec = toEngineSpec(p);
   const entry = Object.fromEntries(METADATA.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));

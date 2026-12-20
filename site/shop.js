@@ -8,29 +8,6 @@ let catalog = [];
 let activeMaterial = "all";
 let activeBrand = "all";
 
-const framePaths = {
-  round: '<circle cx="45" cy="39" r="24"/><circle cx="135" cy="39" r="24"/>',
-  roundmetal: '<circle cx="45" cy="39" r="24"/><circle cx="135" cy="39" r="24"/>',
-  oval: '<ellipse cx="45" cy="39" rx="29" ry="21"/><ellipse cx="135" cy="39" rx="29" ry="21"/>',
-  cateye: '<path d="M17 32q28-25 57-7l-6 28q-7 13-24 11-21-2-27-18l-5-12 5-2Z"/><path d="M163 32q-28-25-57-7l6 28q7 13 24 11 21-2 27-18l5-12-5-2Z"/>',
-  aviator: '<path d="M16 18h59l-4 31q-4 23-26 23T18 49l-2-31Z"/><path d="M164 18h-59l4 31q4 23 26 23t27-23l2-31Z"/>',
-  rectangle: '<rect x="12" y="20" width="65" height="38" rx="11"/><rect x="103" y="20" width="65" height="38" rx="11"/>',
-  square: '<path d="M24 16h41q13 0 13 13v18q0 13-13 13H25q-13 0-13-13V29q0-13 12-13Z"/><path d="M156 16h-41q-13 0-13 13v18q0 13 13 13h40q13 0 13-13V29q0-13-12-13Z"/>',
-  wayfarer: '<path d="M13 22Q13 14 23 15l44 4q11 1 11 12v20q-1 14-15 15l-30-2Q17 63 14 50L11 28q-1-4 2-6Z"/><path d="M167 22q0-8-10-7l-44 4q-11 1-11 12v20q1 14 15 15l30-2q16-1 19-14l3-22q1-4-2-6Z"/>',
-  panto: '<path d="M15 22q29-13 61 0v20q-2 23-29 23-29 0-32-23V22Z"/><path d="M165 22q-29-13-61 0v20q2 23 29 23 29 0 32-23V22Z"/>',
-  browline: '<path d="M13 29q32-23 65-5v20q-3 19-29 19-29 0-34-21l-2-13Z"/><path d="M167 29q-32-23-65-5v20q3 19 29 19 29 0 34-21l2-13Z"/>',
-  octagon: '<path d="m22 17 42 0 14 14-4 26-13 12-41-3-9-12V29l11-12Z"/><path d="m158 17-42 0-14 14 4 26 13 12 41-3 9-12V29l-11-12Z"/>',
-  geometric: '<path d="m21 18 48-2 10 14-7 27-14 12-41-6-8-16 12-29Z"/><path d="m159 18-48-2-10 14 7 27 14 12 41-6 8-16-12-29Z"/>',
-  oversize: '<path d="M8 15h63q10 0 10 11v25q0 12-12 15H23Q9 64 7 49l-2-22q0-12 3-12Z"/><path d="M172 15h-63q-10 0-10 11v25q0 12 12 15h46q14-2 16-17l2-22q0-12-3-12Z"/>',
-  butterfly: '<path d="M13 24q27-25 63-5l7 18q-5 23-31 24-31 0-39-19l-7-18 7 0Z"/><path d="M167 24q-27-25-63-5l-7 18q5 23 31 24 31 0 39-19l7-18-7 0Z"/>',
-  shield: '<path d="M8 20q37-10 78 0l-5 23q-7 25-35 25T12 43L8 20Z"/><path d="M172 20q-37-10-78 0l5 23q7 25 35 25t34-25l4-23Z"/>',
-};
-
-function icon(shape) {
-  const paths = framePaths[shape] || framePaths.square;
-  return `<svg viewBox="0 0 180 82" role="img" aria-label="نمای فریم عینک" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><g>${paths}<path d="M77 31q13-9 26 0" fill="none" stroke-width="2.4"/><path d="M11 30 3 24m166 6 8-6" fill="none" stroke-width="2.4"/></g></svg>`;
-}
-
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
@@ -96,11 +73,11 @@ function renderCards(items) {
       const sourceLink = source
         ? `<a class="sourceLink" href="${escapeHTML(source)}" target="_blank" rel="noopener noreferrer">مشاهده در ${sourceName}<span aria-hidden="true"> ↗</span></a>`
         : `<span class="sourceLink sourceMissing">منبع ثبت نشده</span>`;
-      const heightNote = product.lensHSource && product.lensHSource !== "manufacturer" ? "ارتفاع عدسی تخمینی" : "ارتفاع از منبع سازنده";
-      const previewNote = product.modelAssetStatus === "procedural-preview" ? "پیش‌نمایش تقریبی" : "مدل سه‌بعدی";
+      const heightNote = product.lensHSource === "manufacturer" ? "ارتفاع از سازنده" : product.lensHSource === "retailer" ? "ارتفاع از فروشنده" : "ارتفاع عدسی تخمینی";
+      const previewNote = product.modelAssetStatus === "photo-contour" ? "پیش‌نمایش از روی عکس محصول" : "پیش‌نمایش تقریبی";
       return `<article class="pcard" data-material="${escapeHTML(product.material || "")}" data-brand="${escapeHTML(brand)}" style="--frame-color:${safeColor(colors[0]?.color)}">
         <div class="pcardTop"><span class="brandName">${escapeHTML(brand)}</span><span class="material">${materialLabel(product)}</span></div>
-        <div class="shot">${/^AR-1[0-9]{2}$/.test(id) ? `<img loading="lazy" decoding="async" src="./site/frames/${id}.webp" alt="${escapedName}">` : icon(product.shape)}<span class="frameMark" aria-hidden="true">${escapeHTML(sku)}</span></div>
+        <div class="shot">${safeExternalURL(product.productImage) ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${escapeHTML(product.productImage)}" alt="${escapedName}">` : modelCode}<span class="frameMark" aria-hidden="true">${escapeHTML(sku)}</span></div>
         <h3 dir="auto">${escapedName}</h3>
         <div class="modelLine" dir="ltr">${modelCode}</div>
         <div class="pcardMeta"><span class="size">${escapeHTML(size || "سایز ثبت نشده")}</span><span class="heightNote">${heightNote}</span></div>
@@ -112,6 +89,9 @@ function renderCards(items) {
       </article>`;
     })
     .join("");
+  for (const img of grid.querySelectorAll(".shot img")) {
+    img.onerror = () => { img.replaceWith("عکس در دسترس نیست"); };
+  }
 }
 
 function applyFilters() {

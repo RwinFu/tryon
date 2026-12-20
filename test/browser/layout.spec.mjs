@@ -7,9 +7,11 @@ async function fits(page,width,height) {
 }
 
 test("store filter reset, Persian codes and responsive overlay", async ({page}) => {
+  await page.route(/https:\/\/(assets2.glasses.com|cdn.shopify.com)\//, route =>
+    route.fulfill({ contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80"/>' }));
   await page.goto("/");
   const cards = page.locator(".pcard");
-  await expect(cards).toHaveCount(29);
+  await expect(cards).toHaveCount(22);
   for(const [w,h] of sizes) {
     await fits(page,w,h);
     expect(await page.locator(".productFoot button").first().evaluate(b => b.offsetHeight)).toBeGreaterThanOrEqual(44);
@@ -17,10 +19,10 @@ test("store filter reset, Persian codes and responsive overlay", async ({page}) 
   await page.locator("#productSearch").fill("AR ۱۰۳");
   await expect(cards).toHaveCount(1);
   await page.locator("#resetFilters").click();
-  await expect(cards).toHaveCount(29);
+  await expect(cards).toHaveCount(22);
   await cards.nth(2).locator("button").click();
   const host = page.locator("virtual-tryon");
-  await expect(host.locator(".gateMark img")).toHaveAttribute("src",/AR-103.webp/);
+  await expect(host.locator(".gateMark img")).toHaveAttribute("src",/0RB3025__002_58/);
   for(const [w,h] of sizes) {
     await fits(page,w,h);
     for(const id of ["#close","#start","#photoStart"]) await expect(host.locator(id)).toBeInViewport();

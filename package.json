@@ -19,7 +19,7 @@
   "exports": {
     ".": "./src/plugin.js",
     "./frame": "./src/frame/index.js",
-    "./catalog": "./src/frame/catalog.js",
+    "./catalog": "./src/frame/retail.js",
     "./dist/tryon.js": "./dist/tryon.js",
     "./dist/tryon.esm.js": "./dist/tryon.esm.js"
   },

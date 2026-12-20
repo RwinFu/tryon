@@ -260,6 +260,14 @@ export function recommend(catalog, shape, opts = {}) {
  * انیمیشن «اسکن نقاط صورت»: شبکه‌ای از نقاط که روی صورت می‌نشینند
  * و خطوط اصلی صورت را می‌کشند (بازخورد بصریِ «دارم اندازه می‌گیرم»).
  */
+import { FACE_TRIS } from "./face-topology.js";
+
+// Draw each shared edge only once.
+const scanEdges = [...new Set(Array.from(FACE_TRIS, (a, i) => {
+  const b = FACE_TRIS[i % 3 === 2 ? i - 2 : i + 1];
+  return Math.min(a,b) * 468 + Math.max(a,b);
+}))].map(k => [Math.floor(k / 468), k % 468]);
+
 export class FaceMeshScan {
   constructor(canvas) {
     this.cv = canvas;
@@ -269,9 +277,11 @@ export class FaceMeshScan {
     this.seen = null;
     this.fade = 0;
   }
-  start(ms = 2600) {
+  start() {
+    this.fade = 0;
+    this.reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     this.active = true;
-    this.dur = ms;
+
     this.t0 = performance.now();
   }
   stop(fadeMs = 500) {
@@ -292,64 +302,63 @@ export class FaceMeshScan {
     [168, 6, 197, 195, 5, 4, 1],
   ];
 
-  draw(pose, accent = "#d8b478") {
+  draw(pose, progress = 0, valid = true) {
     const ctx = this.ctx;
-    if (!ctx) return;
-    const W = ctx.canvas.width,
-      H = ctx.canvas.height;
-    if (!this.active && !this.fade) {
-      if (this.cleared) return;
-      ctx.clearRect(0, 0, W, H);
-      this.cleared = true;
-      return;
-    }
-    this.cleared = false;
-    if (!pose?.landmarks) return;
+    if (!ctx || (!this.active && !this.fade && this.cleared)) return;
+    const { width: w, height: h } = ctx.canvas;
     const now = performance.now();
-    const t = this.active ? clamp((now - this.t0) / this.dur, 0, 1) : 1;
-    if (this.fade) {
-      const f = 1 - clamp((now - this.fadeT) / this.fadeMs, 0, 1);
-      if (f <= 0) {
-        this.fade = 0;
-        ctx.clearRect(0, 0, W, H);
-        return;
-      }
-      var alpha = f;
-    } else var alpha = 1;
-
-    ctx.clearRect(0, 0, W, H);
-    const lms = pose.landmarks;
-    // نقاط: ظاهرشدن پلکانی
-    const nPts = Math.floor(t * 90);
-    ctx.fillStyle = `rgba(240,220,180,${0.55 * alpha})`;
-    for (let i = 0; i < nPts; i++) {
-      const l = lms[(i * 5) % 468];
+    ctx.clearRect(0, 0, w, h);
+    this.cleared = true;
+    if (this.fade) this.fade = Math.max(0, 1 - (now - this.fadeT) / this.fadeMs);
+    if ((!this.active && !this.fade) || !pose?.landmarks || pose.landmarks.length < 468) return;
+    this.cleared = false;
+    const pts = pose.landmarks.map(p => [p.x * w, p.y * h]);
+    const oval = FaceMeshScan.LINES[0];
+    const top = Math.min(...oval.map(i => pts[i][1]));
+    const height = Math.max(...oval.map(i => pts[i][1])) - top;
+    if (!(height > 1)) return;
+    const unit = clamp(height / 350, 0.6, 3.5);
+    const phase = this.reduced ? progress : (1 - Math.cos((now - this.t0) / 420)) / 2;
+    const y = top + phase * height;
+    ctx.save();
+    ctx.globalAlpha = this.active ? 1 : this.fade;
+    ctx.lineJoin = "round";
+    const path = ids => {
       ctx.beginPath();
-      ctx.arc(l.x * W, l.y * H, 1.15, 0, 6.3);
-      ctx.fill();
+      for (const i of ids) ctx.lineTo(...pts[i]);
+    };
+    path(oval);
+    ctx.clip();
+    const color = valid ? "94,255,219" : "255,203,125";
+    const band = ctx.createLinearGradient(0,y-height*.16,0,y+height*.16);
+    for (const [pos,alpha] of [[0,0],[.46,.13],[.5,.36],[.54,.13],[1,0]]) band.addColorStop(pos, `rgba(${color},${alpha})`);
+    ctx.fillStyle = band;
+    ctx.fillRect(0, top, w, height);
+    ctx.lineWidth = .65 * unit;
+    ctx.strokeStyle = `rgba(${color},${.12 + .14 * progress})`;
+    ctx.beginPath();
+    for (const [a,b] of scanEdges) {
+      ctx.moveTo(...pts[a]); ctx.lineTo(...pts[b]);
     }
-    // خطوط
-    if (t > 0.22) {
-      const lt = clamp((t - 0.22) / 0.66, 0, 1);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = `rgba(216,180,120,${0.62 * alpha})`;
-      for (const line of FaceMeshScan.LINES) {
-        ctx.beginPath();
-        const upto = Math.floor(lt * line.length);
-        for (let i = 0; i < upto; i++) {
-          const l = lms[line[i]];
-          if (i === 0) ctx.moveTo(l.x * W, l.y * H);
-          else ctx.lineTo(l.x * W, l.y * H);
-        }
-        ctx.stroke();
+    ctx.stroke();
+    ctx.lineWidth = 1.15 * unit;
+    ctx.strokeStyle = `rgba(${color},.82)`;
+    for (const line of FaceMeshScan.LINES) { path(line); ctx.stroke(); }
+    ctx.fillStyle = "#efffff";
+    ctx.beginPath();
+    for (let i=0; i<468; i++) {
+      const [x,py] = pts[i];
+      if (Math.abs(py-y) > height*.06 && i % 11) continue;
+      ctx.moveTo(x + 1.45*unit,py); ctx.arc(x,py,1.45*unit,0,Math.PI*2);
+    }
+    ctx.fill();
+    if (valid && pts[477]) {
+      for (const i of [468,473]) {
+        const [x,py] = pts[i];
+        const radius = Math.hypot(pts[i+1][0]-x,pts[i+1][1]-py);
+        ctx.beginPath(); ctx.arc(x,py,radius,0,Math.PI*2); ctx.stroke();
       }
     }
-    // هایلایتِ پیشرفت
-    ctx.strokeStyle = `rgba(255,240,210,${0.85 * alpha})`;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(W / 2, H / 2, Math.min(W, H) * 0.34, -Math.PI / 2, -Math.PI / 2 + t * 6.283);
-    ctx.stroke();
-    void accent;
+    ctx.restore();
   }
 }

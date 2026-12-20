@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { buildFrame } from "../frame/geometry.js";
 import { createFrameObject, clearFrameCache } from "../frame/index.js";
 import { SHAPE_PRESETS, SHAPE_KEYS, lensOutline, resample, smoothPts } from "../frame/shapes.js";
-import { CATALOG, toEngineSpec } from "../frame/catalog.js";
+import { CATALOG, toEngineSpec } from "../frame/retail.js";
 import { exportGLB } from "../frame/glb.js";
 import { appearanceOf, frameFromImage, guessShape, templeFromSidePhoto, traceOverlay } from "../frame/photogram.js";
 import { buildFrameKit, applyFix, kitFixes } from "../frame/kit.js";
@@ -271,6 +271,12 @@ function onControl(k, c, el) {
     state.spec.lensH = +(state.spec.lensW * state.spec.depth).toFixed(1);
     buildControls();
     return rebuild();
+  }
+  if (!state.traced && state.spec.lensPathR && (k === "lensW" || k === "lensH")) {
+    const axis = k === "lensW" ? 0 : 1;
+    const scale = v / state.spec[k];
+    for (const key of ["lensPathL","lensPathR"]) state.spec[key] = state.spec[key].map(pt =>
+      pt.map((value, i) => i === axis ? value * scale : value));
   }
   if (state.traced && (k === "lensW" || k === "lensH")) {
     const axis = k === "lensW" ? "x" : "y";
@@ -827,7 +833,7 @@ function download(name, text, mime) {
 const pid = new URLSearchParams(location.search).get("p");
 if (pid && CATALOG.some((p) => p.id === pid)) {
   const p = CATALOG.find((x) => x.id === pid);
-  Object.assign(state.spec, toEngineSpec(p));
+  state.spec = toEngineSpec(p);
   state.color = p.colors?.[0]?.color || state.color;
   state.finish = p.finish || state.finish;
   state.lens = p.lens || "clear";

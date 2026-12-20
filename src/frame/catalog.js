@@ -180,6 +180,8 @@ export function assetFidelity(product = {}) {
   const exact = product.modelAssetStatus === "sku-exact" && !!product.glb &&
     !!product.modelAssetSource && !!product.modelAssetLicense;
   if (exact) return { level: "exact", sellable: true, label: "مدل سه‌بعدی دقیق محصول" };
+  if (product.modelAssetStatus === "photo-contour")
+    return { level: "derived", sellable: false, label: "پیش‌نمایش با خط عدسی استخراج‌شده از عکس محصول" };
   if (product.source === "photo-kit" || product.modelAssetStatus === "photo-derived")
     return { level: "derived", sellable: true, label: "مدل ساخته‌شده از تصاویر همین محصول" };
   return {

@@ -86,7 +86,7 @@ const builds = [
   },
   {
     ...common,
-    entryPoints: ["src/frame/index.js", "src/frame/catalog.js"],
+    entryPoints: { index: "src/frame/index.js", catalog: "src/frame/retail.js" },
     outdir: "dist/frame",
     format: "esm",
     minify: true,

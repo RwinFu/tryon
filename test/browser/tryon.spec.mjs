@@ -214,6 +214,10 @@ test("real MediaPipe photo → color/model change → no-face recovery → snaps
     .toBeGreaterThan(0);
   await page.locator("virtual-tryon #scanFit").click();
   expect(await page.evaluate(() => api.el.faceScan.active)).toBe(true);
+  await expect(page.locator("virtual-tryon #scanDock")).toBeVisible();
+  await expect(page.locator("virtual-tryon #sheet")).not.toHaveClass(/open/);
+  await page.locator("virtual-tryon #cancelScan").click();
+  await expect(page.locator("virtual-tryon #scanDock")).toBeHidden();
   await page.evaluate(() => cleanupCamera());
   expect(errors).toEqual([]);
 });
@@ -427,6 +431,8 @@ test("professional scan UI: real MediaPipe landmarks → stages, table, 3D previ
   expect(scanned.report.bridge).toBeLessThan(30);
   expect(scanned.report.temple).toBeGreaterThan(90);
   expect(scanned.report.temple).toBeLessThan(180);
+  await expect(page.locator("virtual-tryon #sheet")).not.toHaveClass(/open/);
+  await page.locator("virtual-tryon #scanDetails").click();
   const card = page.locator("virtual-tryon #shapeBox");
   await expect(card).toContainText("فاصلهٔ دو مردمک");
   await expect(card).toContainText("عرض پل بینی");
