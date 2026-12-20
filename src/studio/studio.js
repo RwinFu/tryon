@@ -272,6 +272,18 @@ function onControl(k, c, el) {
     buildControls();
     return rebuild();
   }
+  if (!state.traced && state.spec.frontOutline && ["lensW","lensH","dbn"].includes(k)) {
+    const {lensW,lensH,dbn,frontOutline,stud} = state.spec;
+    // Scale each half around its inner edge. Bridge width is independent of lens size.
+    const transform = ([x,y]) => {
+      const w = k === "lensW" ? v/lensW : 1;
+      const half = (k === "dbn" ? v : dbn)/2;
+      const d = Math.abs(x)-dbn/2;
+      return [d < 0 ? x*half*2/dbn : Math.sign(x)*(half+d*w), k === "lensH" ? y*v/lensH : y];
+    };
+    state.spec.frontOutline = frontOutline.map(transform);
+    if (stud) state.spec.stud = [...transform(stud),stud[2]];
+  }
   if (!state.traced && state.spec.lensPathR && (k === "lensW" || k === "lensH")) {
     const axis = k === "lensW" ? 0 : 1;
     const scale = v / state.spec[k];

@@ -8,6 +8,7 @@
  * واحد: میلی‌متر، مبدأ = مرکز پلی بین دو لنز، روی صفحهٔ جلو.
  *  +x = شقیقهٔ راستِ فرد، +y = بالا، +z = بیرون از صورت (سمت دوربین)
  */
+import { tracedFront } from "./front.js";
 import { lensOutline, offsetOutline, resample, smoothPts, SHAPE_PRESETS } from "./shapes.js";
 import { sweep, roundedRectProfile, ellipseProfile, roundedBox, mergeGeo, bounds } from "./sweep.js";
 import { templePath, headOrigin } from "../engine/ear-fit.js";
@@ -293,6 +294,14 @@ export function buildFrame(rawSpec = {}, opts = {}) {
   };
 
   /** yِ میلهٔ پل (نسبت به مرکزِ لنز): ۰ = لبهٔ بالا، ۱ = لبهٔ پایین */
+  const traced = s.style === "full" && !isMetal && s.frontOutline?.length >= 12 &&
+    s.lensPathL?.length && s.lensPathR?.length;
+  // The keyhole and brow do not continue the lens sphere into the nose.
+  const frontDepth = (x,y) => {
+    const nasal = Math.max(0, Math.min(1, (-x/s.lensW-.32)/.22));
+    const t = nasal*nasal*(3-2*nasal);
+    return dome(x,y)*(1-t) + dome(.40*s.lensW,0)*t;
+  };
   const bridgeY0 = halfH * (1 - 2 * s.bridgeAt);
   /** zِ میلهٔ پل: از لبهٔ رینگ، نه از امتدادِ خیالیِ dome بیرونِ عدسی */
   const bridgeZb = -dome(Math.min(lensCX - innerX, s.lensW * 0.5 + rimW * 0.5), bridgeY0);
@@ -321,10 +330,20 @@ export function buildFrame(rawSpec = {}, opts = {}) {
       : isMetal
         ? Math.max(0.34, rimW * 0.44)
         : Math.max(0.38, s.lensInset || 0.7);
-    const lensOutlineInner = resample(offsetOutline(raw, lensInset), 96, true);
+    const lensOutlineInner = resample(offsetOutline(raw, traced ? -0.25 : s.wireBridge ? 0 : lensInset), 96, true);
     const capPath = lensOutlineInner.map((p) => ({ x: p.x + side * lensCX, y: p.y, z: -dome(p.x, p.y) + 0.2 }));
 
-    if (s.style === "full" && !isMetal) {
+    if (traced) {
+      if (side > 0) add("rimFront", "frame", tracedFront(s,lensCX,frontDepth), {
+        path:s.frontOutline.map(([x,y]) => ({x,y,z:-frontDepth(Math.abs(x)-lensCX,y)})), sw:rimW
+      });
+      if (s.stud) {
+        const [x,y,w] = s.stud;
+        const z = rimT/2 - dome(x-lensCX,y);
+        add(side > 0 ? "studR" : "studL", "accent",
+          roundedBox(w, w*.28, .65, .31, side*x,y,z+.12,5));
+      }
+    } else if (s.style === "full" && !isMetal) {
       const outer = resample(offsetOutline(raw, -rimW), 132, true);
       const rimPath = localPath(outer);
       add(side > 0 ? "rimR" : "rimL", "frame", annularRim(raw, outer, {
@@ -387,12 +406,12 @@ export function buildFrame(rawSpec = {}, opts = {}) {
   }
 
   // ── ۲. پل (bridge) ──────────────────────────────────────────────────
-  {
+  if (!traced) {
     // y0 = جای «پاشنهٔ» پل روی لنز: bridgeDrop از لبهٔ بالا (۰) تا پایین (۱).
     const y0 = bridgeY0;
     // میلهٔ پل روی شکافِ بینی *صاف* می‌ماند؛ قبلاً وسطِ پل ۱٫۱mm عقب‌تر از دو
     // سرش بود و همین فریم را مجبور می‌کرد روی بینی شناور بماند.
-    const zb = bridgeZb;
+    const zb = s.wireBridge ? -dome(s.lensW*.36,0) : bridgeZb;
     const zHigh = zb + 0.5;
     const archY = y0 + s.bridgeArch + (s.highBridge ? Math.min(halfH * 0.22, 7) : 0);
     const pts = [
@@ -404,6 +423,15 @@ export function buildFrame(rawSpec = {}, opts = {}) {
       { x: innerX * 0.86, y: y0 + 0.7, z: zb },
       { x: innerX + rimW * 0.35, y: y0 + rimW * 0.18, z: zb + 0.25 },
     ];
+    // Seat both ends on the traced wire at the bridge height.
+    if (s.wireBridge) {
+      for (const side of [-1,1]) {
+        const edge = externalOutline(side,360).filter(p => Math.abs(p.y-y0)<.6);
+        if (!edge.length) continue;
+        const x = side*lensCX + side*Math.min(...edge.map(p=>side*p.x));
+        pts[side<0 ? 0 : 6] = {x,y:y0,z:-dome(x-side*lensCX,y0)};
+      }
+    }
     const path = cr3(pts, 14);
     const bw = bridgeIsMetal ? (s.bridgeStyle === "keyhole" ? 1.35 : 1.5) : rimW * (s.style === "rimless" ? 0.45 : 1.0);
     const prof = bridgeIsMetal
@@ -415,8 +443,8 @@ export function buildFrame(rawSpec = {}, opts = {}) {
     });
 
     if (s.doubleBridge) {
-      const yTop = topOf(rawTop(s)) * 0.92;
-      const bx = Math.max(innerX * 1.7, lensCX - s.lensW * 0.16);
+      const yTop = s.wireBridge ? halfH-.7 : topOf(rawTop(s)) * 0.92;
+      const bx = s.wireBridge ? lensCX - s.lensW*.035 : Math.max(innerX * 1.7, lensCX - s.lensW * 0.16);
       const zTop = -dome(-(lensCX - bx), yTop);
       const top = cr3(
         [
@@ -433,14 +461,19 @@ export function buildFrame(rawSpec = {}, opts = {}) {
   // ── ۳. قطعهٔ انتهایی، لولا، دسته ──────────────────────────────────────
   let hingeX = outerX;
   for (const side of [1, -1]) {
-    const raw = lensOutline(s, side, 200);
+    const raw = externalOutline(side,200) || lensOutline(s, side, 200);
     // نقطهٔ اتصال: لبهٔ بیرونی، در یک‌سوم بالایی
     const anchor = anchorOuter(raw, side);
     const ax = anchor.x + side * lensCX;
     const hinge = { x: ax + side * (rimW * 0.42), y: anchor.y + halfH * 0.04, z: anchor.z };
+    if (traced) {
+      hinge.x = side * (Math.max(...s.frontOutline.map(([x])=>side*x))-4.5);
+      hinge.y = s.stud?.[1] ?? halfH*.82;
+      hinge.z = -dome(hinge.x-side*lensCX,hinge.y)-rimT*.6;
+    }
     hingeX = Math.max(hingeX, Math.abs(hinge.x));
 
-    if (s.endpiece && s.style !== "rimless") {
+    if (!traced && s.endpiece && s.style !== "rimless") {
       const reach = Math.max(0.65, Math.min(1.55, s.endpieceReach || 1));
       const ep = sweep(
         [
@@ -455,7 +488,7 @@ export function buildFrame(rawSpec = {}, opts = {}) {
     }
 
     if (s.hinge) {
-      const hx = ax + side * rimW * 1.02;
+      const hx = traced ? hinge.x : ax + side * rimW * 1.02;
       const hw = metalTemple ? 1.7 : 2.5;
       const hg = sweep(
         [
@@ -604,6 +637,20 @@ export function buildFrame(rawSpec = {}, opts = {}) {
   // نقطه‌شان را از خودِ مش اندازه می‌گیریم تا مهندسیِ نشستن به فرمولِ تقریبی
   // وابسته نباشد.
   let bridgeMinY = null, bridgeMinZ = null, padMinZ = null;
+  if (traced) {
+    // Use the underside at the centreline, not the bottom of the full solid.
+    const crossings = [];
+    s.frontOutline.forEach(([x,y],i,a) => {
+      const [u,v] = a[(i+1)%a.length];
+      if ((x<0)!==(u<0)) crossings.push(y-x*(v-y)/(u-x));
+    });
+    if (crossings.length) {
+      const y = Math.min(...crossings);
+      const seat = rotateXYZ({x:0,y,z:-frontDepth(-lensCX,y)-rimT/2},panto);
+      bridgeMinY = seat.y;
+      bridgeMinZ = seat.z;
+    }
+  }
   for (const part of parts) {
     let g = part.geo;
     if (!part.temple) {

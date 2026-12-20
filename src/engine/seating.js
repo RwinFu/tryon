@@ -143,18 +143,19 @@ export function seatAnchors(spec) {
     if (!isBridge && !isPad && !/^rim/i.test(part.name) && part.role !== "metal" && part.role !== "accent") continue;
     for (let i = 0; i < pos.length; i += 3) {
       const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+      const bridgePoint = isBridge || (part.name === "rimFront" && Math.abs(x) <= halfW && y >= meta.bridgeY - 1);
       if (Math.abs(x) > noseReach || y < -topLimit) continue;
       // حلقه/فلز فقط در باندِ تکیه‌گاه و بیرون از گوشهٔ داخلی وزن می‌برد؛
       // پل و بالشتک هر جا باشند.
-      if (!isBridge && !isPad && (y > bandHi || y < bandLo)) continue;
+      if (!bridgePoint && !isPad && (y > bandHi || y < bandLo)) continue;
       const k = Math.round(x / CELL) + "," + Math.round(y / CELL);
       const c = cells.get(k);
       // پل و بالشتک باید *لمس* کنند؛ لبهٔ داخلیِ حلقه اجازه دارد چند میلی‌متر
       // در بافتِ نرمِ کنارهٔ بینی فرو برود (همان چیزی که در عینکِ تنگ دیده می‌شود).
       // لبهٔ داخلیِ حلقه روی شیبِ نرمِ کنارِ بینی می‌نشیند و چند میلی‌متر در بافت
       // فرو می‌رود؛ همان مقدار را «تماس» می‌شماریم نه «فرورفتگی».
-      const allow = tissueAllow(part, x, innerLimit);
-      if (!c || z < c.z) cells.set(k, { x, y, z, bridge: isBridge, pad: isPad, allow });
+      const allow = bridgePoint ? 0 : tissueAllow(part, x, innerLimit);
+      if (!c || z < c.z) cells.set(k, { x, y, z, bridge: bridgePoint, pad: isPad, allow });
     }
   }
   const support = [...cells.values()];
@@ -408,6 +409,7 @@ export function auditSeat(anchors, oy, oz, ox = 0) {
   const noseReach = Number.isFinite(anchors.noseReach) ? anchors.noseReach : 16;
   const isCarrier = (part, x, fy) => {
     if (part.name === "bridge" || part.role === "pad") return true;
+    if (part.name === "rimFront" && Math.abs(x) <= anchors.meta.dbn/2 && fy >= anchors.meta.bridgeY-1) return true;
     const front = /^rim/i.test(part.name) || part.role === "metal" || part.role === "accent";
     return front && Math.abs(x) <= noseReach && fy <= bandHi && fy >= bandLo;
   };

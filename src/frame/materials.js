@@ -399,7 +399,7 @@ export function buildMaterials(THREE, opts = {}) {
     const map = procedural(THREE, kind);
     if (map) {
       frame.map = map;
-      frame.color = new THREE.Color(kind === "horn" ? "#ffffff" : "#e9e2d8");
+      frame.color = new THREE.Color(kind === "horn" || finish === "tortoise-light" ? "#ffffff" : "#e9e2d8");
     }
     frame.roughness = f.matte ? 0.46 : kind === "horn" ? 0.16 : 0.08;
   }
@@ -461,6 +461,14 @@ export function buildMaterials(THREE, opts = {}) {
     metal.roughness = Math.max(0.05, f.roughness ?? 0.12);
   }
 
+  // Narrow wires sample very little of the environment. Keep the alloy
+  // visible between highlights, especially without an environment on mobile.
+  if (opts.wireBridge) {
+    metal.metalness = lite ? .38 : .68;
+    metal.roughness = Math.max(.26, metal.roughness);
+    metal.emissive.copy(metal.color);
+    metal.emissiveIntensity = lite ? .32 : .18;
+  }
   const accent = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(opts.accentColor || "#c9a45e"),
     metalness: 1,

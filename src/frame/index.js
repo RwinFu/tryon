@@ -74,10 +74,10 @@ export function createFrameObject(THREE, product, opts = {}) {
     lens: product.lens || spec.lens || "clear",
     quality,
     envIntensity: opts.envIntensity ?? 1,
-    metal: spec.material,
+    metal: spec.material, wireBridge: spec.wireBridge,
     metalTint: product.metalTint || spec.metalTint,
     metalColor: product.metalColor || spec.metalColor,
-    accentColor: product.accentColor || spec.accentColor,
+    accentColor: product.accentColor || spec.accentColor || (spec.stud ? "#e5e3dc" : undefined),
     translucent: product.translucent ?? spec.translucent,
   });
 
@@ -142,10 +142,10 @@ export function createFrameObject(THREE, product, opts = {}) {
         lens: product2.lens || spec.lens || "clear",
         quality,
         envIntensity: opts.envIntensity ?? 1,
-        metal: spec.material,
+        metal: spec.material, wireBridge: spec.wireBridge,
         metalTint: product2.metalTint || spec.metalTint,
         metalColor: product2.metalColor || spec.metalColor,
-        accentColor: product2.accentColor || spec.accentColor,
+        accentColor: product2.accentColor || spec.accentColor || (spec.stud ? "#e5e3dc" : undefined),
         translucent: product2.translucent ?? spec.translucent,
       });
       for (const m of group.children) {
