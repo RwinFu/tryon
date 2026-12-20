@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { scanPicks, SHAPE_COPY } from "../src/engine/fit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CATALOG, CATALOG_BY_ID, toEngineSpec, assetFidelity } from "../src/frame/retail.js";
@@ -7,7 +9,10 @@ import { seatAnchors, seatOffsetsFor } from "../src/engine/seating.js";
 test("published frames have sourced images and bilateral contours", () => {
   assert.equal(CATALOG_BY_ID.size, CATALOG.length);
   for (const product of CATALOG) {
-    assert.equal(new URL(product.productImage).protocol, "https:");
+    if (product.sourceType === "user-reference") {
+      assert.ok(product.sizeEstimated);
+      assert.ok(existsSync(new URL("../" + product.productImage, import.meta.url)));
+    } else assert.equal(new URL(product.productImage).protocol, "https:");
     assert.ok(product.modelCode && product.imageSource);
     assert.equal(assetFidelity(product).sellable, false);
     const spec = toEngineSpec(product);
@@ -39,4 +44,19 @@ test("each retail front is seated at its measured bridge with complete finite me
       assert.ok(geo.index.every(i => i >= 0 && i < geo.vertexCount));
     }
   }
+});
+
+test("scan picks are distinct, shape-specific and do not infer missing measurements", () => {
+  for (const shape of Object.keys(SHAPE_COPY)) {
+    const picks = scanPicks(CATALOG,{shape});
+    assert.equal(new Set(picks.map(p=>p.modelFamily)).size,4);
+    assert.ok(picks[0].bestFor.includes(shape) || SHAPE_COPY[shape].want.includes(picks[0].shape));
+  }
+  assert.deepEqual(scanPicks(CATALOG,{}),[]);
+  assert.notEqual(scanPicks(CATALOG,{shape:"round"})[0].id,scanPicks(CATALOG,{shape:"square"})[0].id);
+  const items = [60,50].map(lensW=>({id:lensW,shape:"square",spec:{lensW,dbn:18}}));
+  const report = {shape:"round",temple:111,confidence:{temple:95}};
+  assert.equal(scanPicks(items,report)[0].id,50);
+  report.confidence.temple = 10;
+  assert.equal(scanPicks(items,report)[0].id,60);
 });

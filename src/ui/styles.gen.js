@@ -1045,4 +1045,11 @@ table.scanTable td:last-child {
 @media (max-height:520px) and (min-width:560px) {
   :host(.mode-overlay) #scanDock:not([hidden]) {inset-inline-start:auto; width:clamp(202px,34vw,310px);height:100%;padding:12px;}
 }
+
+.scanActions {display:flex;gap:6px;min-width:0;}
+.scanActions:not(:has(button:not([hidden]))) {display:none;}
+.scanActions button[hidden], .rail .card[hidden] {display:none;}
+#scanDetails {flex:1;min-width:0;padding:4px 6px;line-height:1.55;}
+#togglePicks {font-size:12px;border:1px solid var(--vt-line);border-radius:12px;padding:4px 10px;min-height:44px;}
+#recRail .card {height:auto;min-height:54px;white-space:normal;}
 `;

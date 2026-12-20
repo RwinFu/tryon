@@ -1,16 +1,16 @@
 {
   "version": "2.0.0",
-  "at": "2026-12-20T11:33:12.835Z",
+  "at": "2026-12-20T13:12:03.681Z",
   "rows": [
     {
       "file": "dist/tryon.js",
-      "raw": "1114.1 KB",
-      "gzip": "314.3 KB"
+      "raw": "1123.8 KB",
+      "gzip": "317.2 KB"
     },
     {
       "file": "dist/tryon.esm.js",
-      "raw": "1114.6 KB",
-      "gzip": "314.5 KB"
+      "raw": "1124.4 KB",
+      "gzip": "317.4 KB"
     },
     {
       "file": "dist/tryon-loader.js",
@@ -19,13 +19,13 @@
     },
     {
       "file": "dist/studio.js",
-      "raw": "1190.3 KB",
-      "gzip": "339.6 KB"
+      "raw": "1200.1 KB",
+      "gzip": "342.3 KB"
     },
     {
       "file": "dist/build.js",
-      "raw": "1162.7 KB",
-      "gzip": "331.5 KB"
+      "raw": "1172.5 KB",
+      "gzip": "334.2 KB"
     }
   ]
 }

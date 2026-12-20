@@ -8,7 +8,7 @@
 import { Stage } from "../engine/stage.js";
 import { FaceTracker } from "../engine/tracking.js";
 import { seatRows } from "../engine/seating.js";
-import { FaceMeshScan, SHAPE_COPY, classifyShape, fitReport, recommend } from "../engine/fit.js";
+import { FaceMeshScan, SHAPE_COPY, classifyShape, fitReport, scanPicks } from "../engine/fit.js";
 import { FaceScan, headMeshFromLandmarks, suggestSize } from "../engine/face-scan.js";
 import { packGLB, GLB_MIME } from "../frame/glb.js";
 import { CATALOG, toEngineSpec, assetFidelity } from "../frame/retail.js";
@@ -129,7 +129,7 @@ export class VirtualTryOn extends Native {
     <button id="cancelScan" type="button">${c.lang === "fa" ? "لغو اسکن" : "Cancel scan"}</button>
   </div>` : ""}
   <div class="shelf" part="shelf">
-    ${f.faceScan ? `<button id="scanDetails" hidden type="button">${c.lang === "fa" ? "✓ مشاهدهٔ نتیجهٔ اسکن" : "✓ View scan results"}</button>` : ""}
+    ${f.faceScan ? `<div class="scanActions"><button id="scanDetails" hidden type="button">${c.lang === "fa" ? "✓ مشاهدهٔ نتیجهٔ اسکن" : "✓ View scan results"}</button><button type="button" id="togglePicks" hidden></button></div>` : ""}
     <div class="shelfHead">
       <span class="prod" id="pName">${L("selectFrame")}</span>
       <span class="price" id="pPrice"></span>
@@ -275,12 +275,15 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       if (requestId !== this.productRequestId) return this.products || [];
       this.products = (items && items.length ? items : CATALOG).map((p, i) => ({
         ...p,
+        productImage: p.productImage?.startsWith("assets/")
+          ? (this.cfg.baseURL || ".").replace(/\/$/,"") + "/" + p.productImage : p.productImage,
         id: String(p.id ?? i + 1),
         colors: p.colors?.length ? p.colors : [{ name: t(this.cfg.lang, "defaultColor") }],
         spec: p.spec && p.spec.lensW ? p.spec : toEngineSpec(p),
       }));
       this.productsLoaded = true;
       this.variant = 0;
+      this.clearPicks();
       this.renderRail();
       const initialIndex = this.firstIndex();
       this.select(initialIndex, true);
@@ -346,7 +349,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         image.referrerPolicy = "no-referrer";
         image.decoding = "async";
         image.onerror = () => { b.textContent = p.modelCode || p.name; };
-        b.replaceChildren(image);
+        image.onload = () => b.replaceChildren(image);
         image.src = p.productImage;
       }
       rail.appendChild(b);
@@ -478,7 +481,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const price = p.price;
     this.$("pPrice").innerHTML = price
       ? `${new Intl.NumberFormat(this.lang === "fa" ? "fa-IR" : "en-US").format(price)}<small> ${esc(p.currency || t(this.lang, "toman"))}</small>`
-      : esc(p.size || "");
+      : esc((p.sizeEstimated ? "≈ " : "") + (p.size || ""));
     this.setFitLine();
     const mark = this.root.querySelector(".gateMark");
     if (mark && p.productImage) {
@@ -493,7 +496,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (gp) {
       gp.hidden = false;
       gp.innerHTML = `<b>${esc(p.name)}${v.name ? " · " + esc(v.name) : ""}</b>${
-        p.size ? `<small>${esc(String(p.size))}</small>` : ""
+        p.size ? `<small>${esc((p.sizeEstimated ? "≈ " : "") + String(p.size))}</small>` : ""
       }`;
     }
     this.renderSpec();
@@ -504,6 +507,12 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const el = this.$("pFit");
     if (!el) return;
     const [key, state] = this.fitState || ["fitPending", "idle"];
+    if (this.product?.sizeEstimated) {
+      el.dataset.state = "idle";
+      el.querySelector("em").textContent = this.cfg.lang === "fa"
+        ? "سایز از روی عکس تخمین زده شده" : "Size estimated from photos";
+      return;
+    }
     el.dataset.state = state;
     el.querySelector("em").textContent = t(this.lang, key);
   }
@@ -518,7 +527,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       [Math.round(2 * this.spec.lensW + this.spec.dbn), t(this.lang, "totalWidth")],
     ];
     box.innerHTML = cells
-      .map(([v, k]) => `<div><b>${v}</b><span>${esc(k)}</span></div>`)
+      .map(([v, k]) => `<div><b>${this.product?.sizeEstimated ? "≈ " : ""}${esc(String(v))}</b><span>${esc(k)}</span></div>`)
       .join("");
   }
 
@@ -1023,7 +1032,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     delete box.dataset.scanUi;
     const fa = (v, d = 1) => Number(v).toFixed(d).replace(/\d/g, (x) => "۰۱۲۳۴۵۶۷۸۹"[x]);
     const mm = (v) => `${fa(v)} mm`;
-    const size = suggestSize(report, this.products?.map((p) => String(p.size || "").split("-")[0]).filter(Boolean));
+    const size = suggestSize(report, this.products?.filter(p => !p.sizeEstimated).map((p) => String(p.size || "").split("-")[0]).filter(Boolean));
     const rows = [
       ["scanPdTotal", mm(report.pd)],
       ["scanPdMono", `${fa(report.pdMono.l)} / ${fa(report.pdMono.r)}`],
@@ -1047,7 +1056,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       </div>
       <div id="shapeAdvice"></div>`;
     const adviceBox = box.querySelector("#shapeAdvice");
-    this.renderShapeResult({ ...report, shape: report.shape, confidence: report.confidence.pd }, adviceBox);
+    this.renderShapeResult(report, adviceBox);
     const canvas = box.querySelector("#scanMesh");
     try {
       const head = headMeshFromLandmarks(pose.landmarks, {
@@ -1086,28 +1095,61 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
 
   }
 
+  clearPicks() {
+    this.recommended = [];
+    this.picksOnly = false;
+    const toggle = this.$("togglePicks");
+    if (toggle) toggle.hidden = true;
+    const details = this.$("scanDetails");
+    if (details) details.textContent = this.cfg.lang === "fa" ? "مشاهدهٔ نتیجهٔ اسکن" : "View scan results";
+    this.cards?.forEach(card => {
+      card.hidden = false;
+      card.style.order = "";
+      card.classList.remove("rec");
+    });
+  }
+
+  showPicks(only) {
+    this.picksOnly = only;
+    const toggle = this.$("togglePicks");
+    const fa = this.cfg.lang === "fa";
+    toggle.hidden = !this.recommended.length;
+    toggle.textContent = only ? (fa ? "همهٔ فریم‌ها" : "All frames") : (fa ? "پیشنهادها" : "Picks");
+    this.cards.forEach((card,i) => {
+      const rank = this.recommended.indexOf(this.products[i].id);
+      card.hidden = only && rank < 0;
+      card.style.order = only ? String(rank) : "";
+      card.classList.toggle("rec", rank >= 0);
+    });
+    this.el.rail.scrollLeft = 0;
+    if (!only) this.cards[this.byIndex]?.scrollIntoView?.({block:"nearest",inline:"center"});
+  }
+
   renderShapeResult(res, target) {
     const info = SHAPE_COPY[res.shape];
     const box = target || this.$("shapeBox");
     if (!box || !info) return;
-    const list = recommend(this.products, res.shape, {}).slice(0, 4);
+    const list = scanPicks(this.products, res);
+    const label = info.label.split(" (")[0];
+    this.$("scanDetails").textContent = this.cfg.lang === "fa"
+      ? "پیشنهاد برای صورت " + label + " ‹" : "Picks for " + res.shape + " faces ›";
     this.recommended = list.map((p) => String(p.id));
-    box.innerHTML = `<div class="field"><label><span>${esc(t(this.cfg.lang, "yourFace"))}: ${esc(info.label)}</span><b>${res.confidence}%</b></label>
+    box.innerHTML = `<div class="field"><label><span>${esc(t(this.cfg.lang, "yourFace"))}: ${esc(info.label)}</span></label>
       <p class="lead" style="margin:6px 0 0">${esc(info.advice)}</p></div>
       <div class="rail" id="recRail">${list
         .map(
           (p) =>
-            `<button class="card rec" data-pick="${p.id}" style="width:86px"><em>${esc(p.name)}</em></button>`,
+            `<button class="card rec" type="button" data-pick="${esc(p.id)}" style="width:108px"><em>${esc(p.name)}</em></button>`,
         )
         .join("")}</div>`;
     box.querySelectorAll("[data-pick]").forEach((b) => {
       b.addEventListener("click", () => {
         const i = this.products.findIndex((p) => String(p.id) === b.dataset.pick);
         if (i >= 0) this.select(i);
-        this.openSheet(true);
+        this.openSheet(false);
       });
     });
-    this.cards?.forEach((c, i) => c.classList.toggle("rec", this.recommended.includes(String(this.products[i].id))));
+    this.showPicks(true);
 
   }
 
@@ -1126,6 +1168,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.$("camReturn")?.addEventListener("click", () => this.resumeCamera());
     this.$("addToCart")?.addEventListener("click", () => this.addToCart());
     this.$("close")?.addEventListener("click", () => this.close());
+    this.$("togglePicks")?.addEventListener("click", () => this.showPicks(!this.picksOnly));
     this.$("scanDetails")?.addEventListener("click", () => {
       this.openSheet(true);
       this.el.sheet.scrollTop = 0;
@@ -1145,7 +1188,15 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       const d = e.key === "ArrowRight" ? (this.dir === "rtl" ? -1 : 1) : e.key === "ArrowLeft" ? (this.dir === "rtl" ? 1 : -1) : 0;
       if (!d) return;
       e.preventDefault();
-      this.select(Math.max(0, Math.min(this.products.length - 1, this.byIndex + d)));
+      const ids = this.picksOnly ? this.recommended : this.products.map(p => p.id);
+      const current = this.products[e.target.closest(".card")?.dataset.i] || this.product;
+      const pos = ids.indexOf(current?.id);
+      const id = ids[Math.max(0,Math.min(ids.length-1,pos < 0 ? 0 : pos+d))];
+      const index = this.products.findIndex(p => p.id === id);
+      if (index >= 0) {
+        this.select(index);
+        this.cards[index].focus({preventScroll:true});
+      }
     });
     this.onVisibilityChange = () => {
       if (document.hidden && this.state === "live") {
@@ -1274,6 +1325,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (this.stage) this.stage.scanFit = null;
     this.lastScanPose = null;
     if (!this.$("scanFit")) return;
+    if (this.recommended?.length) this.clearPicks();
     if (this.faceScan?.active) this.endScan(false);
     this.$("scanFit").hidden = true;
     this.$("scanDetails").hidden = true;
@@ -1289,6 +1341,9 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (!this.cfg.features.faceScan || this.faceScan.active) return;
     if (!this.pose) return this.hint(t(this.cfg.lang, "needCamera"), true);
     this.openSheet(false);
+    this.clearPicks();
+    this.faceShape = this.scanMesh = null;
+    this.$("shapeBox").replaceChildren();
     this.faceScan.start(performance.now());
     this.scan.start();
     this.scanProgress = 0;

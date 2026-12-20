@@ -72,8 +72,8 @@ function renderCards(items) {
       const sourceName = escapeHTML(product.sourceName || (product.sourceType === "retailer" ? "فروشنده" : "سازنده"));
       const sourceLink = source
         ? `<a class="sourceLink" href="${escapeHTML(source)}" target="_blank" rel="noopener noreferrer">مشاهده در ${sourceName}<span aria-hidden="true"> ↗</span></a>`
-        : `<span class="sourceLink sourceMissing">منبع ثبت نشده</span>`;
-      const heightNote = product.lensHSource === "manufacturer" ? "ارتفاع از سازنده" : product.lensHSource === "retailer" ? "ارتفاع از فروشنده" : "ارتفاع عدسی تخمینی";
+        : `<span class="sourceLink sourceMissing">${product.sourceType === "user-reference" ? "طراحی از روی تصاویر ارسالی" : "منبع ثبت نشده"}</span>`;
+      const heightNote = product.sizeEstimated ? "سایز تخمینی" : product.lensHSource === "manufacturer" ? "ارتفاع از سازنده" : product.lensHSource === "retailer" ? "ارتفاع از فروشنده" : "ارتفاع عدسی تخمینی";
       const previewNote = product.modelAssetStatus === "photo-contour" ? "پیش‌نمایش از روی عکس محصول" : "پیش‌نمایش تقریبی";
       return `<article class="pcard" data-material="${escapeHTML(product.material || "")}" data-brand="${escapeHTML(brand)}" style="--frame-color:${safeColor(colors[0]?.color)}">
         <div class="pcardTop"><span class="brandName">${escapeHTML(brand)}</span><span class="material">${materialLabel(product)}</span></div>
@@ -117,7 +117,8 @@ async function loadCatalog() {
     const data = await response.json();
     const products = Array.isArray(data) ? data : data.products || data.items;
     if (!Array.isArray(products) || !products.length) throw new Error("کاتالوگ خالی است");
-    catalog = products;
+    catalog = products.map(p => p.productImage?.startsWith("assets/")
+      ? {...p, productImage:new URL(p.productImage,catalogURL).href} : p);
     document.querySelector(".asideNumber").textContent = number.format(products.length);
     applyFilters();
   } catch (error) {

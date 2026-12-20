@@ -432,6 +432,10 @@ test("professional scan UI: real MediaPipe landmarks → stages, table, 3D previ
   expect(scanned.report.temple).toBeGreaterThan(90);
   expect(scanned.report.temple).toBeLessThan(180);
   await expect(page.locator("virtual-tryon #sheet")).not.toHaveClass(/open/);
+  await expect(page.locator("virtual-tryon #togglePicks")).toBeVisible();
+  await expect(page.locator("virtual-tryon #rail .rec:visible")).toHaveCount(2);
+  await page.locator("virtual-tryon #togglePicks").click();
+  expect(await page.evaluate(() => api.el.picksOnly)).toBe(false);
   await page.locator("virtual-tryon #scanDetails").click();
   const card = page.locator("virtual-tryon #shapeBox");
   await expect(card).toContainText("فاصلهٔ دو مردمک");

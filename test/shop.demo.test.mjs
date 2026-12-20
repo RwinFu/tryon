@@ -33,8 +33,14 @@ test("دموی فروشگاه کاتالوگ، دکمهٔ پرو کنار هر �
     assert.ok(button, "برای یک فریم دکمهٔ پرو و SKU متناظر وجود ندارد");
     assert.match(button.getAttribute("aria-label"), /^پرو مجازی /, "دکمه نام دسترس‌پذیر ندارد");
     const sourceLink = card.querySelector(".sourceLink");
-    assert.ok(sourceLink && /^https:\/\//.test(sourceLink.href), "لینک منبع محصول باید HTTPS باشد");
-    assert.equal(sourceLink.rel, "noopener noreferrer", "پیوند خارجی باید در برابر tabnabbing ایمن باشد");
+    if (button.dataset.tryonSku === "AR-142") {
+      assert.match(sourceLink.textContent, /تصاویر ارسالی/);
+      assert.equal(card.querySelector("img").src, "https://shop.test/tryon/assets/AR-142.svg");
+      assert.match(card.querySelector(".heightNote").textContent, /تخمینی/);
+    } else {
+      assert.ok(sourceLink && /^https:\/\//.test(sourceLink.href), "لینک منبع محصول باید HTTPS باشد");
+      assert.equal(sourceLink.rel, "noopener noreferrer", "پیوند خارجی باید در برابر tabnabbing ایمن باشد");
+    }
     assert.match(card.querySelector(".assetNote")?.textContent || "", /پیش‌نمایش/);
     const sku = card.querySelector(".frameMark")?.textContent;
     const product = products.find((item) => String(item.sku || item.id) === sku);

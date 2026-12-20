@@ -245,15 +245,45 @@ export function recommend(catalog, shape, opts = {}) {
   }
   const scored = pool.map((p) => {
     let s = 0;
-    const tags = [...(p.tags || []), p.shape, p.style, ...(p.bestFor || [])];
-    for (const w of want) if (tags.includes(w)) s += 2.2;
+    const tags = [...(p.tags || []), p.shape, p.style];
+    if (want.some(w => tags.includes(w))) s += opts.report ? 6 : 2.2;
     if ((p.bestFor || []).includes(shape)) s += 3.4;
+    // Use reliable scan measurements as a secondary ranking signal.
+    const {temple,bridge,confidence} = opts.report || {};
+    const {lensW,dbn} = p.spec || {};
+    if (!p.sizeEstimated && lensW && dbn) {
+      if (confidence?.temple >= 70 && temple > 0)
+        s += 1.4 * Math.max(0,1-Math.abs(2*lensW+dbn-temple*1.06)/15);
+      if (confidence?.bridge >= 70 && bridge > 0)
+        s += .6 * Math.max(0,1-Math.abs(dbn-bridge*.96)/6);
+    }
     if (opts.exclude && opts.exclude.includes(p.id)) s -= 10;
     if (g && !fits(p)) s -= 6;
     if ((opts.id && opts.id === p.id) || (opts.sku && opts.sku === p.sku)) s += 4;
     return { p, s };
   });
   return scored.sort((a, b) => b.s - a.s).map((x) => x.p);
+}
+
+// Keep the highest ranked colour/size of each model.
+export function scanPicks(products,report) {
+  if (!SHAPE_COPY[report?.shape]) return [];
+  const families = new Set();
+  const ranked = recommend(products,report.shape,{report}).filter(p => {
+    const key = JSON.stringify([p.brand,p.modelFamily || p.id]);
+    if (families.has(key)) return false;
+    families.add(key);
+    return true;
+  });
+  const selected = [], alternatives = [], seen = new Set();
+  const want = SHAPE_COPY[report.shape].want;
+  for (const p of ranked) {
+    const shape = p.shape === "roundmetal" ? "round" : p.shape;
+    if (seen.has(shape) || !(want.includes(p.shape) || p.bestFor?.includes(report.shape))) alternatives.push(p);
+    else selected.push(p);
+    seen.add(shape);
+  }
+  return selected.concat(alternatives).slice(0,4);
 }
 
 /**

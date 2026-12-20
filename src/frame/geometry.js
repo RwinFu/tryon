@@ -468,7 +468,7 @@ export function buildFrame(rawSpec = {}, opts = {}) {
     const hinge = { x: ax + side * (rimW * 0.42), y: anchor.y + halfH * 0.04, z: anchor.z };
     if (traced) {
       hinge.x = side * (Math.max(...s.frontOutline.map(([x])=>side*x))-4.5);
-      hinge.y = s.stud?.[1] ?? halfH*.82;
+      hinge.y = s.hingeHeight ?? s.stud?.[1] ?? halfH*.82;
       hinge.z = -dome(hinge.x-side*lensCX,hinge.y)-rimT*.6;
     }
     hingeX = Math.max(hingeX, Math.abs(hinge.x));
@@ -592,7 +592,7 @@ export function buildFrame(rawSpec = {}, opts = {}) {
     const split = lengths.findIndex(v => v >= total*(metalTemple ? .56 : .60));
     const arm = path.slice(0,split+1), tail = path.slice(split);
     const thick = metalTemple ? Math.min(1.7,s.templeT) : s.templeT;
-    const high = metalTemple ? Math.min(2,s.templeW) : s.templeW;
+    const high = metalTemple ? Math.min(3.5,s.templeW) : s.templeW;
     const taper = Math.min(1,Math.max(.4,s.templeTaper));
     const armProfile = metalTemple ? ellipseProfile(thick,high,16) :
       roundedRectProfile(thick,high,thick*.28,5);
