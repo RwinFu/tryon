@@ -54,6 +54,31 @@ export function faceOcclusionPolygon(pose) {
   return pts.map((p) => ({ x: p.x - side * pad, y: p.y }));
 }
 
+// A small static room for phones. Three filters the equirectangular map
+// once, while exposure continues to follow the incoming camera image.
+function mobileRoom(THREE) {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 128;
+  const c = cv.getContext("2d");
+  const ramp = c.createLinearGradient(0,0,0,128);
+  ramp.addColorStop(0,"#a9adb2");
+  ramp.addColorStop(.42,"#72757a");
+  ramp.addColorStop(.55,"#353231");
+  ramp.addColorStop(1,"#171619");
+  c.fillStyle = ramp;
+  c.fillRect(0,0,256,128);
+  c.fillStyle = "#fff9ec";
+  c.fillRect(158,24,66,8);
+  c.fillRect(222,41,9,38);
+  c.fillStyle = "#d9eaff";
+  c.fillRect(98,36,13,35);
+  const texture = new THREE.CanvasTexture(cv);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 export class Stage {
   /**
    * @param {{canvas:HTMLCanvasElement, THREE:any, quality?:string, lights?:boolean, shadow?:boolean, env?:boolean, video?:HTMLVideoElement, camera?:any, vertexDistance?:number}} opts
@@ -69,11 +94,11 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({
       canvas: opts.canvas,
       alpha: true,
-      antialias: this.quality !== "lite",
+      antialias: true,
       powerPreference: "high-performance",
       preserveDrawingBuffer: true,
     });
-    this.pixelRatio = opts.pixelRatio ?? (this.quality === "lite" ? 1 : Math.min(2, (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) || 1));
+    this.pixelRatio = opts.pixelRatio ?? (Math.min(this.quality === "lite" ? 1.5 : 2, (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) || 1));
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setClearColor(0x000000, 0);
     if ("outputColorSpace" in this.renderer) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -111,10 +136,10 @@ export class Stage {
 
   // ─── محیط نوری ───
   buildEnv(force) {
-    if (this.opts.env === false || this.quality === "lite") return;
+    if (this.opts.env === false || (force && this.quality === "lite")) return;
     if (this.envBuilt && !force) return;
     try {
-      const next = buildStudioEnvironment(this.THREE, this.renderer, {
+      const next = this.quality === "lite" ? mobileRoom(this.THREE) : buildStudioEnvironment(this.THREE, this.renderer, {
         warmth: 0.15,
         tint: this.envTint,
         gain: this.envGain ?? 1,
@@ -128,7 +153,15 @@ export class Stage {
 
   // ─── اندازه ───
   resize(w, h) {
-    if (this.W === w && this.H === h) return false;
+    if (!w || !h) return false;
+    // The WebGL canvas owns its backing store. Camera and landmark canvases
+    // stay in logical video pixels, even after a second resize or photo.
+    const lite = this.quality === "lite";
+    const budget = lite ? 1250000 : 3200000;
+    const ratio = this.opts.pixelRatio ?? Math.max(1,
+      Math.min(this.pixelRatio,lite ? 1.5 : 2,Math.sqrt(budget/(w*h))));
+    if (this.W === w && this.H === h && this.renderer.getPixelRatio() === ratio) return false;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.W = w; this.H = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -301,7 +334,7 @@ export class Stage {
     const targetEnv = clamp(0.55 + meanLum * 0.9, 0.5, 1.45);
     m.envI = (m.envI ?? targetEnv) * 0.8 + targetEnv * 0.2;
     this.scene.environmentIntensity = m.envI;
-    if (this.envBuilt) {
+    if (this.envBuilt && this.quality !== "lite") {
       const tintNow = [m.tint[0], 1, m.tint[2]].map((v) => clamp(0.62 + v * 0.42, 0.6, 1.4));
       const drift = tintNow.reduce((a, v, i) => a + Math.abs(v - (this.envTint?.[i] ?? v)), 0);
       const levelDrift = Math.abs((this.envGain ?? 1) - targetEnv);

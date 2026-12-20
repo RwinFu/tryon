@@ -519,11 +519,11 @@ export function buildFrame(rawSpec = {}, opts = {}) {
       for (const dz of [-0.55, 0.55]) {
         const screw = sweep(
           [
-            { x: hx + hw * 0.5, y: hinge.y + dz * 0.1, z: hinge.z + rimT * 0.5 + dz },
-            { x: hx + hw * 0.5, y: hinge.y + dz * 0.1, z: hinge.z + rimT * 0.78 + dz },
+            { x: hx + side * hw * 0.5, y: hinge.y + dz * 0.1, z: hinge.z + rimT * 0.5 + dz },
+            { x: hx + side * hw * 0.5, y: hinge.y + dz * 0.1, z: hinge.z + rimT * 0.78 + dz },
           ],
-          ellipseProfile(0.55, 0.55, 6),
-          { closed: true },
+          ellipseProfile(0.55, 0.55, 10),
+          { closed: false },
         );
         add(side > 0 ? "screwR" : "screwL", "accent", screw);
       }
@@ -566,53 +566,55 @@ export function buildFrame(rawSpec = {}, opts = {}) {
   // همان دیواره می‌لغزد، بالای گوش می‌نشیند و پشتِ لاله خم می‌شود. چرخشِ
   // پَنتو فقط روی جلوی فریم (حلقه/پل/عدسی) می‌ماند؛ دسته به گوش بسته است،
   // نه به عدسی — وگرنه نوکِ دسته در نیم‌رخ چند سانتی‌متر پایین می‌افتد.
-  const tipStart = 0.74;
-  const templeRole = metalTemple ? "metal" : "frame";
-  // پروفیل دسته: x = ضخامت (در راستای سر)، y = ارتفاعِ دیده‌شده از روبه‌رو
-  const profFrame = (t) => {
-    const k = 1 - (1 - s.templeTaper) * t;
-    return roundedRectProfile(s.templeT * k, s.templeW * k, s.templeT * 0.42 * k, 3);
+  const smooth = t => {
+    t = Math.max(0,Math.min(1,t));
+    return t*t*(3-2*t);
   };
-  const profWire = (t) => {
-    const k = 1 - (1 - s.templeTaper) * t;
-    return ellipseProfile(1.7 * k + 0.4, 1.45 * k + 0.35, 8);
-  };
-  const swT = Math.max(s.templeW, s.templeT);
   for (const { side, hinge } of hingeQueue) {
     const guide = templePath({ side, spec: s, hinge: rotateXYZ(hinge, panto), origin, vd: origin.oz - EYE.corneaZ });
-    const tp = cr3(guide, 30);
-    if (metalTemple) {
-      const metalEnd = Math.floor(tp.length * tipStart) + 1;
-      const metalPart = tp.slice(0, metalEnd);
-      add(side > 0 ? "templeR" : "templeL", "metal", sweep(metalPart, profWire(0), { closed: false }), {
-        path: metalPart,
-        sw: 1.8,
-        temple: true,
+    // Round the run over the ear without moving the hinge or the end.
+    // Approximate a continuous bend instead of a kink between ear anchors.
+    let path = cr3(guide, 84);
+    for (let pass=0; pass<36; pass++) {
+      path = path.map((p,i,a) => {
+        if (!i || i===a.length-1) return p;
+        const blend = k => (a[i-1][k]+2*p[k]+a[i+1][k])/4;
+        return {x:blend("x"), y:blend("y"), z:blend("z")};
       });
-      const tipPart = tp.slice(metalEnd - 1);
-      if (tipPart.length > 3)
-        add(side > 0 ? "tipR" : "tipL", "frame", sweep(tipPart, profFrame(0.8), { closed: false }), {
-          path: tipPart,
-          sw: s.templeW,
-          temple: true,
-        });
-    } else {
-      const mainEnd = Math.floor(tp.length * tipStart) + 1;
-      const main = tp.slice(0, mainEnd);
-      add(side > 0 ? "templeR" : "templeL", templeRole, sweep(main, profFrame(0), { closed: false }), {
-        path: main,
-        sw: swT,
-        temple: true,
-      });
-      const tipPart = tp.slice(mainEnd - 1);
-      if (tipPart.length > 3)
-        add(
-          side > 0 ? "tipR" : "tipL",
-          "frameTip",
-          sweep(tipPart, roundedRectProfile(s.templeT * 1.42, s.templeW * 1.08, s.templeT * 0.6, 3), { closed: false }),
-          { path: tipPart, sw: swT * 1.15, temple: true },
-        );
     }
+    // Split by physical distance instead of counting spline samples.
+    const lengths = [0];
+    for (let i=1; i<path.length; i++) {
+      const a=path[i-1], b=path[i];
+      lengths.push(lengths[i-1]+Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z));
+    }
+    const total = lengths[lengths.length-1];
+    const split = lengths.findIndex(v => v >= total*(metalTemple ? .56 : .60));
+    const arm = path.slice(0,split+1), tail = path.slice(split);
+    const thick = metalTemple ? Math.min(1.7,s.templeT) : s.templeT;
+    const high = metalTemple ? Math.min(2,s.templeW) : s.templeW;
+    const taper = Math.min(1,Math.max(.4,s.templeTaper));
+    const armProfile = metalTemple ? ellipseProfile(thick,high,16) :
+      roundedRectProfile(thick,high,thick*.28,5);
+    const suffix = side > 0 ? "R" : "L";
+    add("temple"+suffix, metalTemple ? "metal" : "frame", sweep(arm,armProfile,{
+      closed:false, temple:true,
+      taper:t => 1-.22*smooth(t),
+      taperY:t => 1-(1-taper)*smooth((t-.24)/.76)
+    }), {path:arm,sw:high,temple:true});
+    const tipH = s.templeTipHeight || (metalTemple ? 5 : high);
+    const tipT = metalTemple ? 2.45 : thick*.78;
+    const tipProfile = roundedRectProfile(tipT,tipH,tipT*.28,5);
+    const tailLength = total-lengths[split];
+    const distance = t => total-lengths[split+Math.round(t*(tail.length-1))];
+    const endRadius = Math.min(tipH*.55,tailLength*.3);
+    const roundEnd = t => Math.sqrt(Math.max(.003,1-Math.max(0,1-distance(t)/endRadius)**2));
+    const flare = t => smooth((.68-distance(t)/tailLength)/.51);
+    add("tip"+suffix,metalTemple ? "frame" : "frameTip",sweep(tail,tipProfile,{
+      closed:false,temple:true,
+      taper:t => roundEnd(t)*(metalTemple ? .72+.28*smooth(t/.35) : 1),
+      taperY:t => roundEnd(t)*((high*taper/tipH)*(1-flare(t))+flare(t))
+    }),{path:tail,sw:tipH,temple:true});
   }
 
   // ── ۴. تراز و چرخش‌های کلی ────────────────────────────────────────────

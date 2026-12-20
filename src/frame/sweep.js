@@ -78,38 +78,41 @@ export function sweep(path, profile, opts = {}) {
   const index = [];
 
   const frames = new Array(N);
-  let t0 = [0, 0, 1];
+  let t0, tEnd;
   for (let i = 0; i < N; i++) {
     const a = path[closed ? (i - 1 + N) % N : Math.max(0, i - 1)];
     const b = path[closed ? (i + 1) % N : Math.min(N - 1, i + 1)];
     const t = norm3([b.x - a.x, b.y - a.y, b.z - a.z]);
     // محور «عرض» در صفحهٔ XY و عمود بر مماس
-    let u = norm3(cross([0, 0, 1], t));
-    if (!isFinite(u[0]) || (u[0] === 0 && u[1] === 0)) u = [1, 0, 0];
+    // Keep the narrow axis lateral on paths running almost parallel to Z.
+    let u = opts.temple
+      ? norm3(cross(t,cross([1,0,0],t)))
+      : norm3(cross([0,0,1],t));
+    if (Math.hypot(...u) < 1e-6) u = opts.temple ? [0,0,1] : [1,0,0];
     const v = norm3(cross(t, u));
     frames[i] = { u, v };
     if (i === 0) t0 = t;
+    tEnd = t;
   }
 
   for (let i = 0; i < N; i++) {
     const p = path[i],
       { u, v } = frames[i];
     const taper = opts.taper ? opts.taper(i / (N - 1 || 1)) : 1;
+    const sy = opts.taperY ? opts.taperY(i / (N-1 || 1)) : taper;
+    const edge = (a,b) => norm3([(b.y-a.y)*sy, (a.x-b.x)*taper, 0]);
     for (let j = 0; j < M; j++) {
       const pr = profile[j];
       const px = pr.x * taper,
-        py = pr.y * (opts.taperY ? opts.taperY(i / (N - 1 || 1)) : taper);
+        py = pr.y * sy;
       const k = (i * M + j) * 3;
       position[k] = p.x + u[0] * px + v[0] * py;
       position[k + 1] = p.y + u[1] * px + v[1] * py;
       position[k + 2] = p.z + u[2] * px + v[2] * py;
-      // نرمال تقریبی: جهت بردار شعاعی پروفیل
-      const pl = Math.hypot(pr.x, pr.y) || 1;
-      const nn = norm3([
-        u[0] * (pr.x / pl) + v[0] * (pr.y / pl),
-        u[1] * (pr.x / pl) + v[1] * (pr.y / pl),
-        u[2] * (pr.x / pl) + v[2] * (pr.y / pl),
-      ]);
+      // Adjacent edge normals keep reflections continuous on wide flat sides.
+      const prev = profile[(j+M-1)%M], next = profile[(j+1)%M];
+      const l = edge(prev,pr), r = edge(pr,next);
+      const nn = norm3(u.map((x,k) => x*(l[0]+r[0]) + v[k]*(l[1]+r[1])));
       normal[k] = nn[0];
       normal[k + 1] = nn[1];
       normal[k + 2] = nn[2];
@@ -127,7 +130,7 @@ export function sweep(path, profile, opts = {}) {
         b = i * M + j2,
         c = i2 * M + j,
         d = i2 * M + j2;
-      index.push(a, c, b, b, c, d);
+      index.push(a, b, c, b, d, c);
     }
   }
   let vertexCount = N * M;
@@ -147,7 +150,7 @@ export function sweep(path, profile, opts = {}) {
       my /= M;
       mz /= M;
       const cIdx = vertexCount++;
-      const nrm = flip ? [-t0[0], -t0[1], -t0[2]] : t0;
+      const nrm = flip ? [-t0[0], -t0[1], -t0[2]] : tEnd;
       position.push(mx, my, mz);
       normal.push(nrm[0], nrm[1], nrm[2]);
       uv.push(0.5, 0.5);

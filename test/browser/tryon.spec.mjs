@@ -600,3 +600,28 @@ test("three product photos keep both lens outlines and textures after two correc
   for (const key of ["front", "templeR", "templeL"]) expect(saved.decals[key].image).toMatch(/^data:image\//);
   expect(errors).toEqual([]);
 });
+
+test.describe("phone rendering", () => {
+  test.use({deviceScaleFactor: 2});
+  test("lite mode keeps smooth edges and a stable reflection map after resize", async ({page}) => {
+    const report = await page.evaluate(() => {
+      const {THREE, Stage} = testModules;
+      const canvas = document.createElement("canvas");
+      const s = new Stage({canvas,THREE,quality:"lite"});
+      s.resize(560,600);
+      s.buildEnv();
+      const env = s.scene.environment;
+      const width = canvas.width;
+      s.resize(560,600);
+      s.buildEnv(true);
+      const stable = s.scene.environment === env && width === canvas.width;
+      s.resize(1280,720);
+      const pixels = canvas.width * canvas.height;
+      const room = env?.mapping === THREE.EquirectangularReflectionMapping;
+      s.dispose();
+      return {stable, width, pixels, room};
+    });
+    expect(report).toMatchObject({stable:true,width:840,room:true});
+    expect(report.pixels).toBeLessThanOrEqual(1250000);
+  });
+});

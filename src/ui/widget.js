@@ -684,7 +684,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const H = cam?.H || v?.videoHeight || 0;
     if (!W || !H) return;
     // فقط اگر واقعا عوض شده، canvasها را resize کن (جلوگیری از flicker)
-    for (const c of [this.el.cv, this.el.gl, this.el.oc, this.el.sh, this.el.mesh]) {
+    for (const c of [this.el.cv, this.el.oc, this.el.sh, this.el.mesh]) {
       if (c.width !== W || c.height !== H) {
         c.width = W;
         c.height = H;
@@ -796,6 +796,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         this.quality = "lite";
         this.el.stage.classList.add("lite");
         this.stage.quality = "lite";
+        this.stage.resize(this.stage.W, this.stage.H);
         this.stage.setProduct(this.displayProduct(), { quality: "lite" });
         this.tracker.segmenter?.close?.();
         this.tracker.segmenter = null;
@@ -1398,10 +1399,10 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         canvas: this.el.gl, THREE: this.THREE, quality: this.quality || "high",
         vertexDistance: this.cfg.tracking.vertexDistance,
       });
-      for (const c of [this.el.cv, this.el.gl, this.el.oc, this.el.sh, this.el.mesh]) {
+      for (const c of [this.el.cv, this.el.oc, this.el.sh, this.el.mesh]) {
         c.width = r.canvas.width;
         c.height = r.canvas.height;
-        if (c !== this.el.gl) c.getContext("2d").clearRect(0, 0, c.width, c.height);
+        c.getContext("2d").clearRect(0, 0, c.width, c.height);
       }
       // Use the SAME resized image on which landmarks were detected, not the
       // original image drawn at 1:1 (which used to crop large uploads).
