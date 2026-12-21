@@ -8,7 +8,7 @@
  */
 
 import { Camera, cameraErrorInfo } from "./camera.js";
-import { fitCanonicalHead, headToPx } from "./head-fit.js";
+import { fitCanonicalHead, headToPx, bridgeOffset } from "./head-fit.js";
 import { solveWearableScale } from "./seating.js";
 import { CANONICAL_MM } from "./face-topology.js";
 
@@ -340,6 +340,7 @@ export class FaceTracker {
 
   resetTracking() {
     this.faceWLock = null;
+    this.bridgeSamples = [];
     this.faceWidthReliable = false;
     this._fitSeed = null;
     this.manualScaleRatio = null;
@@ -587,6 +588,21 @@ export class FaceTracker {
     // فقط مقیاسِ متریک و همان بندِ frontalEnough که پایین‌تر می‌آید.
     const rawNoseWmm = pairPx(lms, P.noseSideL, P.noseSideR, (p) => this.px(p)) / scale;
     const noseWmm = this.f.noseW.filter(rawNoseWmm, t);
+    // Estimate a small bridge correction before a scan. Hold it across
+    // turns and blinks. Discard history after tracking loss or a large jump.
+    if (!this.pose || relock) this.bridgeSamples = [];
+    let bridgeMm = relock ? 0 : (this.pose?.bridgeMm ?? 0);
+    if (trustFit && frontal && eyesOpen && headFit.rmsMm < 6 && headFit.inlierRatio > .65) {
+      const offset = bridgeOffset(headFit);
+      if (offset != null) {
+        this.bridgeSamples.push(offset);
+        if (this.bridgeSamples.length > 9) this.bridgeSamples.shift();
+        if (this.bridgeSamples.length >= 5) {
+          const target = clamp(median(this.bridgeSamples), -1, 1);
+          bridgeMm += (target - bridgeMm) * .18;
+        }
+      }
+    }
     const profileEvidence = Math.max(yaw, Math.abs(visualYaw));
     const scaleConfidence = (this.pdLocked || !this.autoPd) && faceW / W >= 0.28 && profileEvidence < 0.35 && scaleSolution.agreement > 0.86
       ? "high" : faceW / W >= 0.22 && profileEvidence < 0.7 && scaleSolution.agreement > 0.62 ? "estimated" : "low";
@@ -596,7 +612,7 @@ export class FaceTracker {
       iris, irisDiaPx: irisDia, faceW,
       faceWmm: faceWmmEst,
       faceHmm: Math.hypot(chin.x - this.px(lms[10]).x, chin.y - this.px(lms[10]).y) / scale,
-      noseWmm,
+      noseWmm, bridgeMm,
       chinPx: chin, pdMm, autoPd: this.autoPd, pdLocked: this.pdLocked,
       landmarkPx: (i) => this.px(lms[i]),
       vgMm: this.vg,

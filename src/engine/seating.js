@@ -473,9 +473,11 @@ export function seatOffsetsFor(spec, scan = null) {
   // re-solve contact and vertex clearance instead of shifting the mesh.
   if (scan && scan.confidence?.bridge >= 70 && scan.bridge >= 8 && scan.bridge <= 32 && spec?.dbn > 0) {
     const shift = clamp2((spec.dbn - scan.bridge * 0.96) * 0.22, -1, 1);
-    const seat = seatOnHead({ fit: CANON_STUB, spec, pupilLift: SEAT.pupilLift + shift });
+    const lateral = Number.isFinite(scan.lateral) ? clamp2(scan.lateral, -1.5, 1.5) : 0;
+    const seat = seatOnHead({ fit: CANON_STUB, spec, pupilLift: SEAT.pupilLift + shift, lateral });
     if (seat) {
       seat.report.scanBridge = scan.bridge;
+      seat.report.scanLateral = lateral;
       return seat;
     }
   }
@@ -513,10 +515,12 @@ export function seatToPose(seat, pose, W, H, opts = {}) {
   if (!seat || !pose) return null;
   const camZ = Number(opts.camZ || pose.camZ) || 900;
   const z0 = Number(pose.z) || 0;
-  const faceScale = Number(opts.scale || pose.headFit?.scale || pose.scale) || 4;
+  const faceScale = Number(opts.scale || pose.scale || pose.headFit?.scale) || 4;
   const vg = Number(opts.vgMm ?? pose.vgMm ?? 13);
+  // A completed scan already includes its correction in the solved seat.
+  const lateral = seat.report?.scanBridge != null ? 0 : clamp2(pose.bridgeMm || 0, -1, 1);
   const d = [
-    seat.ox - POSE_ANCHOR[0],
+    seat.ox - POSE_ANCHOR[0] + lateral,
     seat.oy - POSE_ANCHOR[1],
     seat.oz - POSE_ANCHOR[2] - vg,
   ];

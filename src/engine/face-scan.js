@@ -26,7 +26,7 @@ const median = (a) => {
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + ((a.z || 0) - (b.z || 0)) ** 2;
 
 /** ایندکس‌های لندمارک MediaPipe که به آن‌ها نیاز داریم */
-import { fitCanonicalHead } from "./head-fit.js";
+import { fitCanonicalHead, bridgeOffset } from "./head-fit.js";
 import { noseGripWidth } from "./face-surface.js";
 
 export const LM = {
@@ -36,10 +36,10 @@ export const LM = {
   eyeOuterR: 263,
   eyeInnerL: 133,
   eyeInnerR: 362,
-  noseBridgeL: 197,
-  noseBridgeR: 195,
-  bridgeLoL: 49,
-  bridgeLoR: 279,
+  noseBridgeL: 188,
+  noseBridgeR: 412,
+  bridgeLoL: 174,
+  bridgeLoR: 399,
   templeL: 127,
   templeR: 356,
   browL: 21,
@@ -81,7 +81,7 @@ export function irisCentre(lms, side) {
  * عددِ ثابتِ «۰٫۴۲»ی قبلی در واقع نصفِ PD را می‌داد و مقیاس را ۲٫۴ برابر
  * بزرگ می‌کرد (همان خطای اندازه‌ای که نشستنِ عینک را خراب می‌کرد).
  */
-export function irisDiameterPx(lms, W = 1) {
+export function irisDiameterPx(lms, W = 1, H = W) {
   const eyes = [
     [468, [469, 470, 471, 472]],
     [473, [474, 475, 476, 477]],
@@ -92,10 +92,10 @@ export function irisDiameterPx(lms, W = 1) {
     if (!C) continue;
     const r = ring
       .filter((i) => lms[i])
-      .map((i) => Math.hypot(lms[i].x - C.x, lms[i].y - C.y) * W);
+      .map((i) => Math.hypot(lms[i].x - C.x, (lms[i].y - C.y) * H / W) * W);
     if (r.length >= 3) ds.push((2 * (r.reduce((a, b) => a + b, 0) / r.length)));
   }
-  const pd = interpupillaryPx(lms) * W;
+  const pd = interpupillaryPx(lms, H / W) * W;
   if (ds.length) {
     const d = median(ds);
     // نگهبان: قطرِ عنبیه باید بین ۰٫۰۹ و ۰٫۳۲ فاصلهٔ مردمک‌ها باشد
@@ -105,10 +105,10 @@ export function irisDiameterPx(lms, W = 1) {
 }
 
 /** فاصلهٔ چشمِ چپ تا چشمِ راست در واحدِ تصویر */
-export function interpupillaryPx(lms) {
+export function interpupillaryPx(lms, aspect = 1) {
   const a = irisCentre(lms, "l"),
     b = irisCentre(lms, "r");
-  return Math.hypot(a.x - b.x, a.y - b.y);
+  return Math.hypot(a.x - b.x, (a.y - b.y) * aspect);
 }
 
 /**
@@ -119,13 +119,14 @@ export function interpupillaryPx(lms) {
  */
 export function frameQuality(lms, ctx = {}) {
   const W = Math.max(1, ctx.W || 640),
-    H = Math.max(1, ctx.H || 480);
+    H = Math.max(1, ctx.H || W);
+  const aspect = H / W;
   const reasons = [];
   if (!lms || lms.length < 400) return { score: 0, ok: false, reasons: ["noface"], frontality: 0, size: 0, motion: 1 };
 
   // ۱) اندازهٔ درست در کادر: فاصلهٔ دو مردمک ۸٪ تا ۳۲٪ عرضِ تصویر
   // (در ویدیوی سلفیِ معمول ۱۰ تا ۱۸٪ است؛ زیرِ ۷٪ دقتِ لندمارک می‌ریزد)
-  const iris = Math.max(1e-4, interpupillaryPx(lms) * W);
+  const iris = Math.max(1e-4, interpupillaryPx(lms, aspect) * W);
   const size = iris / W;
   if (size < 0.07) reasons.push("closer");
   else if (size > 0.45) reasons.push("farther");
@@ -134,18 +135,18 @@ export function frameQuality(lms, ctx = {}) {
   // ۲) تمام‌رخ: محورِ چشم‌ها افقی و خطِ بینی عمودی
   const a = irisCentre(lms, "l"),
     b = irisCentre(lms, "r");
-  const roll = Math.abs(Math.atan2(b.y - a.y, b.x - a.x));
+  const roll = Math.abs(Math.atan2((b.y - a.y) * aspect, b.x - a.x));
   const midE = mid(a, b);
   const nose = lms[LM.noseTip] || lms[4] || { x: midE.x, y: midE.y + 0.05 };
-  const tilt = Math.abs(Math.atan2(nose.x - midE.x, Math.max(1e-4, Math.abs(nose.y - midE.y))));
+  const tilt = Math.abs(Math.atan2(nose.x - midE.x, Math.max(1e-4, Math.abs(nose.y - midE.y) * aspect)));
   // چرخشِ سر حول محور عمودی: نوکِ بینی باید روی خطِ دو چشم بماند
-  const ipd = Math.max(1e-4, interpupillaryPx(lms));
+  const ipd = iris / W;
   const nb = lms[LM.noseBridgeTop] || lms[168];
   // چرخشِ سر: هم انحرافِ پل از خطِ چشم‌ها، هم نامتقارنیِ دو نیمهٔ صورت
   const yawNose = Math.abs((nb?.x ?? midE.x) - midE.x) / ipd;
   // نگهبان: چند نسخهٔ مدل این نقاط را ندارند؛ قبلاً خواندنِ بی‌قید، اسکن را
   // با TypeError در وسطِ ویدیو می‌شکست.
-  const yawAsym = lms[LM.cheekL] && lms[LM.cheekR]
+  const yawAsym = nb && lms[LM.cheekL] && lms[LM.cheekR]
     ? Math.abs(Math.abs(nb.x - lms[LM.cheekL].x) - Math.abs(nb.x - lms[LM.cheekR].x)) / ipd
     : 0;
   const yawCue = Math.max(yawAsym, yawNose * 1.5);
@@ -158,16 +159,16 @@ export function frameQuality(lms, ctx = {}) {
   const ear = (up, lo) => {
     const A = lms[up], B = lms[lo];
     if (!A || !B) return 0.1; // نامعلوم ⇒ پلک‌زدن فرض نمی‌شود
-    return Math.hypot(A.x - B.x, A.y - B.y);
+    return Math.hypot(A.x - B.x, (A.y - B.y) * aspect);
   };
-  const eyeL = ear(159, 145) / Math.max(1e-4, interpupillaryPx(lms));
-  const eyeR = ear(386, 374) / Math.max(1e-4, interpupillaryPx(lms));
+  const eyeL = ear(159, 145) / ipd;
+  const eyeR = ear(386, 374) / ipd;
   if (eyeL < 0.055 || eyeR < 0.055) reasons.push("eyes");
 
   // ۴) بی‌حرکتی
   const prevL = ctx.prev && irisCentre(ctx.prev, "l");
   // جابه‌جاییِ مردمک نسبت به فاصلهٔ دو چشم: ۶٪ = حرکتِ محسوس
-  const motion = prevL ? Math.min(1, Math.hypot(a.x - prevL.x, a.y - prevL.y) * W / Math.max(1, iris) / 0.06) : 0;
+  const motion = prevL ? Math.min(1, Math.hypot(a.x - prevL.x, (a.y - prevL.y) * aspect) * W / Math.max(1, iris) / 0.06) : 0;
   if (motion > 0.5) reasons.push("still");
 
   // ۵) کلِ صورت داخلِ کادر
@@ -178,27 +179,29 @@ export function frameQuality(lms, ctx = {}) {
 
   const pen = { closer: 16, farther: 16, size: 6, level: 14, frontal: 18, eyes: 15, still: 12, center: 10, noface: 100 };
   const score = Math.round(clamp(100 - reasons.reduce((s, r) => s + (pen[r] || 8), 0), 0, 100));
-  return { score, ok: score >= 62, reasons, frontality: +frontality.toFixed(3), size: +size.toFixed(3), motion: +motion.toFixed(3) };
+  const ok = score >= 62 && !reasons.includes("eyes") && roll < 0.22 && yawCue < 0.28 && motion < 0.65;
+  return { score, ok, reasons, frontality: +frontality.toFixed(3), size: +size.toFixed(3), motion: +motion.toFixed(3) };
 }
 
 /** یک نمونهٔ اندازه‌گیری از یک فریمِ خوب (واحد: تصویر) */
 export function measureFrame(lms, ctx = {}) {
   const W = Math.max(1, ctx.W || 640);
-  const H0 = Math.max(1, ctx.H || Math.round((W * 3) / 4));
-  const iris = Math.max(1e-4, interpupillaryPx(lms) * W);
+  const H0 = Math.max(1, ctx.H || W);
+  const aspect = H0 / W;
+  const iris = Math.max(1e-4, interpupillaryPx(lms, aspect) * W);
   // مقیاسِ متریک: اگر برازشِ چگال در دسترس باشد (پیش‌فرض)، از آن می‌آید؛
   // وگرنه قطرِ عنبیه (که با ۴ نقطه سنجیده می‌شود، نه یک عددِ ثابتِ حدسی).
   let fit = ctx.fit || null;
   if (!fit && lms && lms.length >= 468) {
     try { fit = fitCanonicalHead(lms, { W, H: H0, seed: ctx.seed }); } catch { fit = null; }
   }
-  const irisDia = ctx.irisDiaPx || irisDiameterPx(lms, W); // پهنای عنبیه در تصویر
+  const irisDia = ctx.irisDiaPx || irisDiameterPx(lms, W, H0); // پهنای عنبیه در تصویر
   const irisScale = irisDia / IRIS_MM;
   // برازشِ چگال فقط وقتی پذیرفته می‌شود که «واقعاً» روی این صورت بنشیند:
   // خطای بازتصویرِ کوچک و مقیاسی نزدیک به مقیاسِ عنبیه. (سرِ آزمایشیِ مصنوعی،
   // که شکلِ مدلِ رسمی را ندارد، خودبه‌خود رد می‌شود و مسیرِ عنبیه می‌ماند.)
   const fitOk = !!(
-    fit && fit.ok && fit.scale > 0.15 && fit.scale < 3 &&
+    fit && fit.ok && fit.scale > 0.15 && fit.scale < W * 0.012 &&
     fit.rmsPx < Math.max(1.6, iris * 0.09) &&
     fit.inlierRatio > 0.55 &&
     irisScale > 0 && fit.scale / irisScale > 0.72 && fit.scale / irisScale < 1.4
@@ -206,6 +209,8 @@ export function measureFrame(lms, ctx = {}) {
   const usable = fitOk;
   const scale = usable ? fit.scale : irisScale; // px per mm
   const mm = (v) => v / scale;
+  // MediaPipe normalizes x and y separately. Use width units for both axes.
+  if (aspect !== 1) lms = lms.map(p => p && ({ ...p, y: p.y * aspect }));
   const a = irisCentre(lms, "l");
   const b = irisCentre(lms, "r");
   const midE = mid(a, b);
@@ -231,7 +236,7 @@ export function measureFrame(lms, ctx = {}) {
   const height = lms[LM.top] ? Math.hypot(chin.x - lms[LM.top].x, chin.y - lms[LM.top].y) * W : 0.24 * W;
   const jaw = dist(LM.jawR, LM.jawL, 0.3 * W);
   const canthi = dist(LM.eyeInnerL, LM.eyeInnerR, iris);
-  // عرضِ پل بینی: فاصلهٔ دو سوی پل در سه ارتفاع (نه فاصلهٔ گوشه‌های چشم)
+  // عرضِ پل بینی: فاصلهٔ دو سوی پل در دو ارتفاع (نه فاصلهٔ گوشه‌های چشم)
   const sides = [[LM.noseBridgeL, LM.noseBridgeR], [LM.bridgeLoL, LM.bridgeLoR]];
   const bridgePx = median(
     sides
@@ -247,6 +252,8 @@ export function measureFrame(lms, ctx = {}) {
     canthi: mm(canthi),
     noseW: mm(noseW),
     temple: mm(temple),
+    forehead: mm(dist(LM.browR, LM.browL, temple)),
+    lateral: fitOk ? bridgeOffset(fit) : null,
     cheek: mm(cheek),
     jaw: mm(jaw),
     height: mm(height),
@@ -366,6 +373,8 @@ export class FaceScan {
     }
     // مرحلهٔ ۲: بی‌حرکتیِ کامل (تا نیم‌ثانیه بدون حرکتِ محسوس)
     if (this.stage === "still") {
+      // Ignore a blink during alignment, without accepting it as a measurement.
+      if (q.reasons.includes("eyes") && q.reasons.every(r => r === "eyes" || r === "size")) return this._out();
       if (!q.ok) {
         this.stage = "position";
         this.progress = 0;
@@ -375,8 +384,8 @@ export class FaceScan {
       if (q.motion > 0.18) this.stillSince = t;
       const held = (t - this.stillSince) / 1000;
       this.progress = 0.12 + clamp(held / 0.5, 0, 1) * 0.08;
-      if (held >= 0.5) this.stage = "measure";
-      return this._out();
+      if (held < 0.5) return this._out();
+      this.stage = "measure";
     }
     // مرحلهٔ ۳: جمع‌آوریِ نمونه‌های باکیفیت
     if (this.stage === "measure") {
@@ -404,6 +413,8 @@ export class FaceScan {
     const monoR = robust(S.map((s) => s.pdMono.r));
     const bridge = robust(S.map((s) => s.bridge));
     const canthi = robust(S.map((s) => s.canthi));
+    const forehead = robust(S.map(s => s.forehead));
+    const lateral = robust(S.map(s => s.lateral));
     const temple = robust(S.map((s) => s.temple));
     const cheek = robust(S.map((s) => s.cheek));
     const jaw = robust(S.map((s) => s.jaw));
@@ -429,7 +440,7 @@ export class FaceScan {
         }
       : null;
     const ratio = (v) => v / Math.max(1, cheek.value);
-    const metrics = { length: ratio(height.value), jaw: ratio(jaw.value), forehead: ratio(temple.value) };
+    const metrics = { length: ratio(height.value), jaw: ratio(jaw.value), forehead: ratio(forehead.value) };
     let shape = null;
     if (this.shapeClassify) shape = this.shapeClassify(metrics);
     else {
@@ -450,6 +461,7 @@ export class FaceScan {
       pdSpread: pd.spread,
       pdMono: { l: monoL.value, r: monoR.value },
       bridge: bridge.value,
+      lateral: lateral.n >= Math.max(5, S.length / 2) && lateral.iqr <= 0.9 ? lateral.value : null,
       canthi: canthi.value,
       noseW: noseW.value,
       temple: temple.value,
@@ -562,19 +574,19 @@ export function buildScanMesh(points, opts = {}) {
  */
 export function headMeshFromLandmarks(lms, ctx = {}) {
   const W = Math.max(1, ctx.W || 640);
-  const iris = Math.max(1e-4, interpupillaryPx(lms) * W);
-  const irisDia = ctx.irisDiaPx || iris * 0.42;
+  const H = Math.max(1, ctx.H || W);
+  const irisDia = ctx.irisDiaPx || irisDiameterPx(lms, W, H);
   const scale = irisDia / IRIS_MM;
   const a = irisCentre(lms, "l"),
     b = irisCentre(lms, "r");
   const midE = mid(a, b);
   // محورِ چپ-راست (ترازِ سر) و محورِ عمود
-  const roll = Math.atan2(b.y - a.y, b.x - a.x);
+  const roll = Math.atan2((b.y - a.y) * H, (b.x - a.x) * W);
   const cosR = Math.cos(-roll),
     sinR = Math.sin(-roll);
   const pts = lms.map((p) => {
     const dx = (p.x - midE.x) * W,
-      dy = (p.y - midE.y) * W,
+      dy = (p.y - midE.y) * H,
       dz = (p.z || 0) * W;
     // چرخشِ خلافِ عقربه تا محورِ چشم‌ها افقی شود
     const rx = dx * cosR - dy * sinR;

@@ -220,3 +220,15 @@ test("گزارشِ نشستن به ردیف‌های برگهٔ فیت تبدی�
   assert.equal(floating[1].status, "bad");
   assert.deepEqual(seatRows(null), []);
 });
+
+test("a completed scan replaces the live bridge correction and uses filtered scale", () => {
+  const spec = toEngineSpec(CATALOG[0]);
+  const pose = { x:320, y:240, scale:2, headFit:{scale:3}, q:[0,0,0,1] };
+  const seat = seatOffsetsFor(spec);
+  const scanned = seatOffsetsFor(spec,{bridge:18,lateral:.8,confidence:{bridge:92}});
+  const place = (seat,bridgeMm) => seatToPose(seat,{...pose,bridgeMm},640,480);
+  const a = place(seat,0);
+  assert.ok(Math.abs(place(seat,.5).x - a.x - .5*a.scale)<1e-6);
+  assert.deepEqual(place(scanned,.5),place(scanned,0));
+  assert.equal(a.scale,seatToPose(seat,pose,640,480,{scale:2}).scale);
+});

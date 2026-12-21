@@ -467,7 +467,8 @@ export function buildFrame(rawSpec = {}, opts = {}) {
     const ax = anchor.x + side * lensCX;
     const hinge = { x: ax + side * (rimW * 0.42), y: anchor.y + halfH * 0.04, z: anchor.z };
     if (traced) {
-      hinge.x = side * (Math.max(...s.frontOutline.map(([x])=>side*x))-4.5);
+      const edge = Math.max(...s.frontOutline.map(([x]) => side * x));
+      hinge.x = side * (s.hingeWidth > 0 ? Math.min(edge - 1, s.hingeWidth / 2) : edge - 4.5);
       hinge.y = s.hingeHeight ?? s.stud?.[1] ?? halfH*.82;
       hinge.z = -dome(hinge.x-side*lensCX,hinge.y)-rimT*.6;
     }

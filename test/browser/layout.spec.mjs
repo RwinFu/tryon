@@ -7,19 +7,24 @@ async function fits(page,width,height) {
 }
 
 test("store filter reset, Persian codes and responsive overlay", async ({page}) => {
-  await page.route(/https:\/\/(assets2.glasses.com|cdn.shopify.com)\//, route =>
+  await page.route(/https:\/\/(assets2.glasses.com|assets2.oakley.com|cdn.shopify.com)\//, route =>
     route.fulfill({ contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80"/>' }));
   await page.goto("/");
   const cards = page.locator(".pcard");
-  await expect(cards).toHaveCount(23);
+  await expect(cards).toHaveCount(32);
   for(const [w,h] of sizes) {
     await fits(page,w,h);
     expect(await page.locator(".productFoot button").first().evaluate(b => b.offsetHeight)).toBeGreaterThanOrEqual(44);
   }
+  await page.locator('button[data-brand="Oakley"]').click();
+  await expect(cards).toHaveCount(9);
+  await page.locator('button[data-material="polymer"]').click();
+  await expect(cards).toHaveCount(9);
+  await page.locator("#resetFilters").click();
   await page.locator("#productSearch").fill("AR ۱۰۳");
   await expect(cards).toHaveCount(1);
   await page.locator("#resetFilters").click();
-  await expect(cards).toHaveCount(23);
+  await expect(cards).toHaveCount(32);
   await cards.nth(2).locator("button").click();
   const host = page.locator("virtual-tryon");
   await expect(host.locator(".gateMark img")).toHaveAttribute("src",/0RB3025__002_58/);

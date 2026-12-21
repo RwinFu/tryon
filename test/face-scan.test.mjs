@@ -238,3 +238,40 @@ test("interpupillaryPx با مدلِ بدونِ عنبیه هم کار می‌ک
   const m = measureFrame(lms, { W, irisDiaPx: 11.7 * 0.0044 * W });
   assert.ok(m.pd > 40 && m.pd < 90, "PD: " + m.pd);
 });
+
+test("the same face keeps its shape, bridge, PD and mesh across portrait and landscape", () => {
+  const values = [[650,1000], [1000,650], [1600,1600]].map(([W,H]) => {
+    const lms = head({roll: 6}).map(p => ({
+      x: .5 + (p.x - .5) * 600 / W, y: .5 + (p.y - .46) * 600 / H, z: p.z * 600 / W
+    }));
+    const ctx = {W,H,fit:{ok:false},irisDiaPx:11.7*.0044*600};
+    assert.ok(frameQuality(lms,ctx).ok);
+    const m = measureFrame(lms,ctx);
+    assert.ok(Math.abs(m.height-186)<.01 && Math.abs(m.forehead-122)<.01);
+    const mesh = headMeshFromLandmarks(lms,ctx);
+    const scan = new FaceScan({need:8}).start();
+    for(let i=0;i<50 && !scan.done;i++) scan.push(lms,{...ctx,t:i*34});
+    return [scan.report.shape, scan.report.ratios, scan.report.pd, scan.report.bridge,
+      mesh.rollDeg, mesh.points[LM.chin].y.toFixed(2)];
+  });
+  assert.deepEqual(values[0],values[1]);
+  assert.deepEqual(values[0],values[2]);
+});
+
+test("blink and side views cannot calibrate the frame, frontal offset is gaze independent", async () => {
+  const {readFileSync} = await import("node:fs");
+  const fixture = name => JSON.parse(readFileSync(new URL("./fixtures/face3d/"+name+".json",import.meta.url)));
+  assert.equal(frameQuality(head({openEyes:false}), {W,H}).ok,false);
+  const turned = fixture("quarter");
+  assert.equal(frameQuality(turned.landmarks,turned).ok,false);
+  assert.equal(measureFrame(turned.landmarks,turned).lateral,null);
+  const front = fixture("front");
+  const a = measureFrame(front.landmarks,front);
+  assert.ok(a.bridge > 15 && a.bridge < 21 && Number.isFinite(a.lateral));
+  for (const p of front.landmarks.slice(468)) p.x += .005;
+  const b = measureFrame(front.landmarks,front);
+  assert.ok(Math.abs(a.lateral - b.lateral)<.01);
+  for (const i of [168,6,197]) front.landmarks[i].x += .003;
+  const c = measureFrame(front.landmarks,front);
+  assert.ok(c.lateral > a.lateral + .5);
+});

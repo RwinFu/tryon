@@ -407,6 +407,10 @@ test("professional scan UI: real MediaPipe landmarks → stages, table, 3D previ
     cv.getContext("2d").drawImage(image, 0, 0, cv.width, cv.height);
     await api.el.loadPhoto(cv);
   });
+  await page.locator("virtual-tryon #scanFit").click();
+  expect(await page.evaluate(() => api.el.faceShape.frames)).toBe(1);
+  await expect(page.locator("virtual-tryon #togglePicks")).toBeVisible();
+  await expect(page.locator("virtual-tryon #sheet")).not.toHaveClass(/open/);
   const scanned = await page.evaluate(async () => {
     const el = api.el;
     el.runFaceScan();

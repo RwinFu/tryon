@@ -32,7 +32,7 @@ test("each retail front is seated at its measured bridge with complete finite me
     const gap = seatOffsetsFor(spec).report.bridgeGap;
     assert.ok(Number.isFinite(gap) && Math.abs(gap) < 1, product.id);
     const names = built.parts.map(p => p.name);
-    if (spec.material === "acetate") {
+    if (["acetate","polymer"].includes(spec.material)) {
       assert.ok(names.includes("rimFront") && !names.includes("bridge"));
       assert.ok(spec.frontOutline.length > 40);
       if (spec.stud) assert.ok(names.includes("studR") && names.includes("studL"));
@@ -59,4 +59,32 @@ test("scan picks are distinct, shape-specific and do not infer missing measureme
   assert.equal(scanPicks(items,report)[0].id,50);
   report.confidence.temple = 10;
   assert.equal(scanPicks(items,report)[0].id,60);
+});
+
+test("Oakley references preserve decimal sizes, lens paths and hinge spacing", async () => {
+  const {parseSize} = await import("../src/frame/retail.js");
+  const models = CATALOG.filter(p => p.brand === "Oakley");
+  assert.equal(new Set(models.map(p => p.sku)).size,9);
+  for(const p of models) {
+    assert.equal(new URL(p.sourceUrl).hostname, "www.oakley.com");
+    for(const url of [p.productImage,p.templeReference]) assert.equal(new URL(url).hostname,"assets2.oakley.com");
+    const s = toEngineSpec(p);
+    assert.equal(parseSize(p.size).lensW, s.lensW);
+    assert.ok(s.hingeWidth >= 130 && s.hingeWidth <= 145);
+    const seat = seatOffsetsFor(s, {bridge:18,lateral:3,confidence:{bridge:92}});
+    assert.equal(seat.report.scanLateral,1.5);
+    assert.equal(seatOffsetsFor(s,{bridge:18,lateral:3,confidence:{bridge:40}}).report.scanLateral,undefined);
+  }
+});
+
+test("size-aware picks favor measured fit, ignore uncertain metrics and group variants", () => {
+  const frame = (id,hingeWidth,dbn,lensW=52) => ({id,shape:"square",spec:{hingeWidth,dbn,lensW}});
+  const report = {shape:"round",temple:134,pd:64,bridge:18,confidence:{temple:90,bridge:90,pd:90}};
+  const items = [frame("wide",155,17),frame("bridge",134,27),frame("far",134,17,60),
+    frame("close",134,17,50),frame("blue",134,17,50)];
+  items[3].modelFamily = items[4].modelFamily = "same";
+  assert.deepEqual(scanPicks(items,report).map(p=>p.id),["close","far"]);
+  assert.equal(scanPicks(items,{...report,temple:154})[0].id,"wide");
+  assert.equal(scanPicks(items,{...report,confidence:{}})[0].id,"wide");
+  assert.equal(scanPicks([{...items[0],sizeEstimated:true},items[3]],report)[0].id,"close");
 });

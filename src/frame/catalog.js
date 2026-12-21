@@ -226,7 +226,7 @@ export function toEngineSpec(product) {
 export function parseSize(str) {
   const m = String(str || "")
     .replace(/\s+/g, " ")
-    .match(/(\d{2,3})\s*[□×x-]?\s*(\d{1,2})\s*[- ]?\s*(\d{2,3})/i);
+    .match(/(\d{2,3}(?:\.\d+)?)\s*[□×x-]?\s*(\d{1,2})\s*[- ]?\s*(\d{2,3})/i);
   if (!m) return null;
   const lensW = +m[1], dbn = +m[2], temple = +m[3];
   if (lensW < 30 || lensW > 78 || dbn < 8 || dbn > 30 || temple < 95 || temple > 175) return null;

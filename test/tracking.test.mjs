@@ -236,3 +236,20 @@ test("turning and looking sideways leave the frame pivot on the eye sockets", ()
     close(p.z, depth * p.front[2]);
   }
 });
+
+test("bridge centering needs several stable frames and resets with tracking", async () => {
+  const {readFileSync} = await import("node:fs");
+  const {W,H,landmarks} = JSON.parse(readFileSync(new URL("./fixtures/face3d/front.json",import.meta.url)));
+  const tr = tracker();
+  tr.resize(W,H);
+  for(const i of [168,6,197]) landmarks[i].x += .003;
+  const frame = {faceLandmarks:[landmarks]};
+  for(let i=1;i<=4;i++) assert.equal(tr.solve(frame,i*33).bridgeMm,0);
+  for(let i=5;i<=15;i++) tr.solve(frame,i*33);
+  assert.ok(tr.pose.bridgeMm > 0.25 && tr.pose.bridgeMm <= 1);
+  const previous = tr.pose.bridgeMm;
+  landmarks[159] = landmarks[145];
+  assert.equal(tr.solve(frame,16*33).bridgeMm,previous);
+  tr.resetTracking();
+  assert.equal(tr.solve(frame,17*33).bridgeMm,0);
+});

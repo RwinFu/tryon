@@ -572,6 +572,24 @@ export function headToPx(fit, pMm) {
   return [u, v, zRel];
 }
 
+// Compare the bridge to fixed eye corners, independent of gaze. Subtract
+// the projected canonical offset so head rotation cannot become a saved bias.
+export function bridgeOffset(fit) {
+  if (!fit.observed || !fit.q || !fit.canonical || Math.abs(fit.yaw) > 0.25) return null;
+  const project = i => headToPx(fit, fit.canonical.subarray(3 * i, 3 * i + 3));
+  const l = project(33), r = project(263);
+  const x = r[0] - l[0], y = r[1] - l[1];
+  const residual = i => {
+    const [u, v] = project(i);
+    return ((fit.observed[3*i] - u) * x + (fit.observed[3*i+1] - v) * y)
+      / (Math.hypot(x, y) * fit.scale);
+  };
+  const corners = [33, 133, 362, 263].map(residual);
+  const center = [168, 6, 197].map(residual).sort((a,b) => a-b)[1];
+  const shift = center - corners.reduce((a,b) => a+b, 0) / 4;
+  return Math.abs(shift) <= 4 ? shift : null;
+}
+
 /** پیکسلِ تصویر (بدون عمق) → فضای سر؛ عمقِ دلخواه بر حسبِ mm */
 export function pxToHead(fit, u, v, zRelPx = 0) {
   const dU = (u - fit.tx) / fit.scale;

@@ -137,6 +137,13 @@ export function bridgeSeatAdjustment(pose, spec) {
   return seat;
 }
 
+// Boxing width omits the material beyond the two lenses.
+export function frameWidth(spec) {
+  const xs = spec.frontOutline?.map(([x]) => x) || [];
+  if (xs.length >= 12) return Math.max(...xs) - Math.min(...xs);
+  return 2 * spec.lensW + spec.dbn;
+}
+
 /**
  * امتیاز فیت: مقایسهٔ اعداد میلی‌متری فریم با اندازه‌گیریِ صورتِ همان مشتری.
  * @returns {{key:string,label:string,value:string,status:'good'|'warn'|'bad',hint:string}[]}
@@ -148,7 +155,7 @@ export function fitReport(product, pose, spec) {
   const unreliable = pose.quality && pose.quality.faceWidthReliable === false;
   const faceW = pose.faceWmm ?? pose.faceW / pose.scale; // mm
   const lensCenterDist = spec.lensW + spec.dbn; // mm (فاصلهٔ مرکز تا مرکز عدسی‌ها)
-  const total = 2 * spec.lensW + spec.dbn;
+  const total = frameWidth(spec);
   const decenter = (lensCenterDist - pose.pdMm) / 2;
   const noseW = pose.noseWmm || 0;
   const out = [];
@@ -170,7 +177,7 @@ export function fitReport(product, pose, spec) {
           status: widthRatio > 1.1 || widthRatio < 0.86 ? "warn" : "good",
           hint:
             widthRatio > 1.1
-              ? "فریم از عرض صورت بزرگ‌تر است؛ روی شقیقه فشار می‌آورد و می‌لغزد."
+              ? "فریم از صورت پهن‌تر به نظر می‌رسد. سایز کوچک‌تر را هم امتحان کن."
               : widthRatio < 0.86
                 ? "فریم کوچک‌تر از صورت است و گوشه‌های صورت را پهن‌تر نشان می‌دهد."
                 : "پهنای فریم با عرض صورت هم‌خوان است.",
@@ -184,7 +191,7 @@ export function fitReport(product, pose, spec) {
     status: Math.abs(decenter) > 5 ? "warn" : "good",
     hint:
       Math.abs(decenter) > 5
-        ? "مرکز هندسی عدسی‌ها با مردمک فاصله دارد؛ در نمرهٔ بالا باعث خستگی چشم می‌شود."
+        ? "مرکز هندسی عدسی از مردمک فاصله دارد. برای عدسی طبی، مرکز اپتیکی را با عینک‌ساز بررسی کن."
         : "مرکز عدسی‌ها روی مردمک قرار می‌گیرد (اختلاف حدسی کمتر از ۵ میلی‌متر).",
   });
 
@@ -195,8 +202,8 @@ export function fitReport(product, pose, spec) {
     status: noseW && spec.dbn < noseW * 0.72 ? "warn" : "good",
     hint:
       noseW && spec.dbn < noseW * 0.72
-        ? "پل فریم باریک‌تر از پل بینی است؛ عینک روی گونه می‌نشیند. مدل‌های high-bridge را ببین."
-        : "پل فریم روی بینی می‌نشیند و روی گونه فشار نمی‌آورد.",
+        ? "پل این مدل باریک به نظر می‌رسد. تماس فریم با گونه را در پرو بررسی کن."
+        : "برای بررسی راحتی پل و تماس با گونه، فریم را حضوری امتحان کن.",
   });
 
   const depth = (spec.lensH || spec.lensW * 0.85) / Math.max(28, pose.faceHmm || 185);
@@ -210,7 +217,6 @@ export function fitReport(product, pose, spec) {
         ? "عدسی بلند است و نیمی از صورت را می‌پوشاند؛ برای صورت‌های جمع‌تر فریم کوتاه‌تر بهتر است."
         : "ارتفاع عدسی نسبت به صورت مناسب است.",
   });
-  void lensCenterDist;
   return out;
 }
 
@@ -233,9 +239,39 @@ export function fitScore(checks) {
   };
 }
 
-/** پیشنهاد فریم بر اساس شکل صورت + امتیاز فیت */
+// Distances in mm. These are style/size heuristics, not an optical prescription.
+// When hinge data is absent, use the same inset as the traced frame mesh.
+// With only boxing dimensions we can give a weaker width signal.
+export function scanMatch(product, report) {
+  const shape = report?.shape;
+  const tags = [...(product.tags || []), product.shape, product.style];
+  const style = !!SHAPE_COPY[shape]?.want.some(w => tags.includes(w));
+  const suggested = !!product.bestFor?.includes(shape);
+  const match = { style, suggested, score: (style ? 3 : 0) + (suggested ? 1 : 0), mismatch: false };
+  const {lensW, dbn, hingeWidth, frontOutline} = product.spec || {};
+  if (product.sizeEstimated || !(lensW > 0 && dbn > 0)) return match;
+  const {temple, bridge, pd, confidence} = report || {};
+  if (confidence?.temple >= 70 && temple >= 90 && temple <= 185) {
+    const span = hingeWidth > 0 ? hingeWidth : frontOutline?.length >= 12 ? frameWidth(product.spec) - 9 : null;
+    const delta = Math.abs((span ?? (2 * lensW + dbn + 5)) - temple);
+    match.width = delta;
+    match.score += (span ? 5 : 3) * clamp(1 - delta / 10, -1.5, 1);
+    match.mismatch = hingeWidth > 0 && delta > 14;
+  }
+  if (confidence?.bridge >= 70 && bridge >= 8 && bridge <= 32) {
+    match.bridge = Math.abs(dbn - bridge * 0.96);
+    match.score += 3 * clamp(1 - match.bridge / 4, -1.5, 1);
+    match.mismatch ||= match.bridge > 7;
+  }
+  if (confidence?.pd >= 70 && pd >= 45 && pd <= 85) {
+    match.decenter = Math.abs(lensW + dbn - pd) / 2;
+    match.score += clamp(1 - match.decenter / 5, -1, 1);
+  }
+  if (match.mismatch) match.score -= 15;
+  return match;
+}
+
 export function recommend(catalog, shape, opts = {}) {
-  const want = (SHAPE_COPY[shape] && SHAPE_COPY[shape].want) || [];
   const g = opts.gender === "male" || opts.gender === "female" ? opts.gender : null; // جنسیت نامعلوم = بدون فیلتر
   const fits = (p) => !g || !p.gender || p.gender === "unisex" || p.gender === g;
   let pool = catalog;
@@ -244,19 +280,8 @@ export function recommend(catalog, shape, opts = {}) {
     pool = ok.length >= 3 ? ok : catalog; // اگر لیست خیلی کوتاه می‌شد، همه را نگه می‌داریم
   }
   const scored = pool.map((p) => {
-    let s = 0;
-    const tags = [...(p.tags || []), p.shape, p.style];
-    if (want.some(w => tags.includes(w))) s += opts.report ? 6 : 2.2;
-    if ((p.bestFor || []).includes(shape)) s += 3.4;
-    // Use reliable scan measurements as a secondary ranking signal.
-    const {temple,bridge,confidence} = opts.report || {};
-    const {lensW,dbn} = p.spec || {};
-    if (!p.sizeEstimated && lensW && dbn) {
-      if (confidence?.temple >= 70 && temple > 0)
-        s += 1.4 * Math.max(0,1-Math.abs(2*lensW+dbn-temple*1.06)/15);
-      if (confidence?.bridge >= 70 && bridge > 0)
-        s += .6 * Math.max(0,1-Math.abs(dbn-bridge*.96)/6);
-    }
+    const match = scanMatch(p, { ...opts.report, shape });
+    let s = opts.report ? match.score : (match.style ? 2.2 : 0) + (match.suggested ? 3.4 : 0);
     if (opts.exclude && opts.exclude.includes(p.id)) s -= 10;
     if (g && !fits(p)) s -= 6;
     if ((opts.id && opts.id === p.id) || (opts.sku && opts.sku === p.sku)) s += 4;
@@ -275,15 +300,9 @@ export function scanPicks(products,report) {
     families.add(key);
     return true;
   });
-  const selected = [], alternatives = [], seen = new Set();
-  const want = SHAPE_COPY[report.shape].want;
-  for (const p of ranked) {
-    const shape = p.shape === "roundmetal" ? "round" : p.shape;
-    if (seen.has(shape) || !(want.includes(p.shape) || p.bestFor?.includes(report.shape))) alternatives.push(p);
-    else selected.push(p);
-    seen.add(shape);
-  }
-  return selected.concat(alternatives).slice(0,4);
+  // Keep the closest variant, without promoting a worse fit for variety.
+  const compatible = ranked.filter(p => !scanMatch(p, report).mismatch);
+  return (compatible.length ? compatible : ranked).slice(0, 4);
 }
 
 /**

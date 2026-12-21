@@ -78,7 +78,7 @@ test("حکمِ فیت: یک خط با رنگِ درست، بدون برگه", ()
   assert.ok(line.querySelector("em").textContent.length > 0, "خطِ فیت خالی است");
   const cases = [
     [["verdictGood", "good"], "good", "اندازه"],
-    [["verdictCheck", "warn"], "warn", "تنگ"],
+    [["verdictCheck", "warn"], "warn", "^اندازه را بررسی کن$"],
     [["verdictOff", "bad"], "bad", "معلوم"],
   ];
   for (const [state, attr, word] of cases) {

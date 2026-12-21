@@ -8,8 +8,8 @@
 import { Stage } from "../engine/stage.js";
 import { FaceTracker } from "../engine/tracking.js";
 import { seatRows } from "../engine/seating.js";
-import { FaceMeshScan, SHAPE_COPY, classifyShape, fitReport, scanPicks } from "../engine/fit.js";
-import { FaceScan, headMeshFromLandmarks, suggestSize } from "../engine/face-scan.js";
+import { FaceMeshScan, SHAPE_COPY, classifyShape, fitReport, scanPicks, scanMatch, frameWidth } from "../engine/fit.js";
+import { FaceScan, frameQuality, measureFrame, headMeshFromLandmarks } from "../engine/face-scan.js";
 import { packGLB, GLB_MIME } from "../frame/glb.js";
 import { CATALOG, toEngineSpec, assetFidelity } from "../frame/retail.js";
 import { renderThumbnails } from "../engine/thumbs.js";
@@ -131,8 +131,8 @@ export class VirtualTryOn extends Native {
   <div class="shelf" part="shelf">
     ${f.faceScan ? `<div class="scanActions"><button id="scanDetails" hidden type="button">${c.lang === "fa" ? "✓ مشاهدهٔ نتیجهٔ اسکن" : "✓ View scan results"}</button><button type="button" id="togglePicks" hidden></button></div>` : ""}
     <div class="shelfHead">
-      <span class="prod" id="pName">${L("selectFrame")}</span>
-      <span class="price" id="pPrice"></span>
+      <span class="prod" id="pName" dir="auto">${L("selectFrame")}</span>
+      <span class="price" id="pPrice" dir="ltr"></span>
     </div>
     <span class="fitline" id="pFit" data-state="idle"><i></i><em></em></span>
     <div class="rail" id="rail" role="group" aria-label="${L("frames")}" tabindex="0"></div>
@@ -524,7 +524,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       [this.spec.lensW, t(this.lang, "lensWidth")],
       [this.spec.dbn, t(this.lang, "bridge")],
       [this.spec.templeLen, t(this.lang, "temple")],
-      [Math.round(2 * this.spec.lensW + this.spec.dbn), t(this.lang, "totalWidth")],
+      [Math.round(frameWidth(this.spec)), t(this.lang, "totalWidth")],
     ];
     box.innerHTML = cells
       .map(([v, k]) => `<div><b>${this.product?.sizeEstimated ? "≈ " : ""}${esc(String(v))}</b><span>${esc(k)}</span></div>`)
@@ -824,20 +824,24 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       if (this.$("scanFit")) this.$("scanFit").hidden = false;
       this.el.stage.classList.add("tracked");
       this.pose = pose;
-      if (now - (this.lastInfer || 0) > 700 && this.cfg.features.lightMatch) {
-        this.lastInfer = now;
-        this.stage.matchLight(this.el.cv);
+      // Scan mode hides the glasses and occlusion canvases. Keep inference
+      // and the mesh animation responsive by skipping the hidden WebGL pass.
+      if (!this.faceScan.active) {
+        if (now - (this.lastInfer || 0) > 700 && this.cfg.features.lightMatch) {
+          this.lastInfer = now;
+          this.stage.matchLight(this.el.cv);
+        }
+        this.stage.place(pose);
+        this.ctx.sh.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
+        if (this.cfg.features.contactShadow) this.stage.drawContactShadow(this.ctx.sh, pose);
+        this.stage.updateBackground(this.el.cv, this.el.sh);
+        this.stage.render();
+        // لایهٔ واقعی صورت بالای GL: در نیم‌رخ بینی لنز دورتر را می‌پوشاند و
+        // ماسک موی cacheشده بدون وابستگی به نرخ segmentation دوباره ترکیب می‌شود.
+        this.ctx.oc.clearRect(0, 0, this.el.oc.width, this.el.oc.height);
+        this.stage.drawFaceOcclusion(this.ctx.oc, pose);
+        if (this.cfg.features.hairLayer && this.hairCv?.width) this.stage.drawHairLayer(this.ctx.oc, this.hairCv);
       }
-      this.stage.place(pose);
-      this.ctx.sh.clearRect(0, 0, this.el.sh.width, this.el.sh.height);
-      if (this.cfg.features.contactShadow) this.stage.drawContactShadow(this.ctx.sh, pose);
-      this.stage.updateBackground(this.el.cv, this.el.sh);
-      this.stage.render();
-      // لایهٔ واقعی صورت بالای GL: در نیم‌رخ بینی لنز دورتر را می‌پوشاند و
-      // ماسک موی cacheشده بدون وابستگی به نرخ segmentation دوباره ترکیب می‌شود.
-      this.ctx.oc.clearRect(0, 0, this.el.oc.width, this.el.oc.height);
-      this.stage.drawFaceOcclusion(this.ctx.oc, pose);
-      if (this.cfg.features.hairLayer && this.hairCv?.width) this.stage.drawHairLayer(this.ctx.oc, this.hairCv);
       if (!tr.missStreak && (!this.scanner.active || this.lastScanPose !== pose)) {
         this.lastScanPose = this.scanner.active ? pose : null;
         this.collect(pose);
@@ -856,7 +860,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     }
     if (pose) this.setStatus("live", t(this.cfg.lang, "live"));
 
-    if (this.cfg.features.hairLayer && tr.segmenter && now - (this.lastSeg || 0) > (this.quality === "lite" ? 260 : 130)) {
+    if (!this.faceScan.active && this.cfg.features.hairLayer && tr.segmenter && now - (this.lastSeg || 0) > (this.quality === "lite" ? 260 : 130)) {
       this.lastSeg = now;
       this.hairCv = this.hairCv || document.createElement("canvas");
       tr.segmentHair(this.hairCv);
@@ -929,6 +933,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         W: this.tracker?.W || this.el.cv.width,
         H: this.tracker?.H || this.el.cv.height,
         irisDiaPx: pose.irisDiaPx,
+        fit: pose.headFit,
         fps: this.scanFps || 30,
         t: performance.now(),
       });
@@ -940,7 +945,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
         this.faceShape = res.report;
         const { bridge, confidence } = res.report;
         this.stage.scanFit = confidence.bridge >= 70 && bridge >= 8 && bridge <= 32
-          ? { bridge, confidence: { bridge: confidence.bridge } } : null;
+          ? { bridge, lateral: res.report.lateral, confidence: { bridge: confidence.bridge } } : null;
         this.stage.place(pose);
         this.renderScanResult(res.report, pose);
         const note = document.createElement("p");
@@ -1032,7 +1037,11 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     delete box.dataset.scanUi;
     const fa = (v, d = 1) => Number(v).toFixed(d).replace(/\d/g, (x) => "۰۱۲۳۴۵۶۷۸۹"[x]);
     const mm = (v) => `${fa(v)} mm`;
-    const size = suggestSize(report, this.products?.filter(p => !p.sizeEstimated).map((p) => String(p.size || "").split("-")[0]).filter(Boolean));
+    const picks = scanPicks(this.products, report);
+    const size = picks.find(p => {
+      const match = scanMatch(p, report);
+      return p.size && !match.mismatch && match.width != null;
+    });
     const rows = [
       ["scanPdTotal", mm(report.pd)],
       ["scanPdMono", `${fa(report.pdMono.l)} / ${fa(report.pdMono.r)}`],
@@ -1041,25 +1050,25 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       ["scanCheek", mm(report.cheek)],
       ["scanFrames", `${fa(report.frames, 0)} · ${fa(report.quality, 0)}٪`],
     ];
-    box.innerHTML = `<div class="field">
+    box.innerHTML = `<div id="shapeAdvice"></div><div class="field">
         <label><span>${esc(L("scanTitle"))}</span><b>${fa(report.confidence.pd, 0)}٪</b></label>
         <table class="scanTable">${rows
           .map(([k, v]) => `<tr><td>${esc(L(k))}</td><td>${v}</td></tr>`)
           .join("")}</table>
-        ${size ? `<p class="lead" style="margin:8px 0 0">${esc(L("scanSize"))} <b>${size.size}ـ${Math.round(size.dbn)}ـ۱۴۵</b> · ${esc(L("scanLens"))} ${fa(size.lensW)}</p>` : ""}
+        ${size ? `<p class="lead" style="margin:8px 0 0">${esc(L("scanSize"))} <bdi dir="ltr">${esc(size.size)}</bdi> · <bdi>${esc(size.name)}</bdi></p>` : ""}
       </div>
       <div class="field scanPreview"><canvas id="scanMesh" style="width:100%;height:190px"></canvas>
         <div class="rowbtns">
           <button class="btn small" id="scanGlb">${esc(L("scanDownload"))}</button>
           <button class="btn small" id="scanRetry">${esc(L("scanAgain"))}</button>
         </div>
-      </div>
-      <div id="shapeAdvice"></div>`;
+      </div>`;
     const adviceBox = box.querySelector("#shapeAdvice");
-    this.renderShapeResult(report, adviceBox);
+    this.renderShapeResult(report, adviceBox, picks);
     const canvas = box.querySelector("#scanMesh");
     try {
       const head = headMeshFromLandmarks(pose.landmarks, {
+        H: this.tracker?.H || this.el.cv.height,
         W: this.tracker?.W || this.el.cv.width,
         irisDiaPx: pose.irisDiaPx,
       });
@@ -1125,11 +1134,21 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (!only) this.cards[this.byIndex]?.scrollIntoView?.({block:"nearest",inline:"center"});
   }
 
-  renderShapeResult(res, target) {
+  renderShapeResult(res, target, list = scanPicks(this.products, res)) {
     const info = SHAPE_COPY[res.shape];
     const box = target || this.$("shapeBox");
     if (!box || !info) return;
-    const list = scanPicks(this.products, res);
+    const reason = product => {
+      const match = scanMatch(product, res);
+      const fa = this.cfg.lang === "fa";
+      if (match.mismatch) return fa ? "سایز را بررسی کن" : "Check size";
+      const cues = [];
+      if (match.style || match.suggested) cues.push(fa ? "فرم صورت" : "Shape");
+      if (match.width <= 6) cues.push(fa ? "پهنای فریم" : "Width");
+      if (match.bridge <= 2) cues.push(fa ? "پل بینی" : "Bridge");
+      if (match.decenter <= 3) cues.push(fa ? "فاصلهٔ مردمک‌ها" : "Pupil spacing");
+      return cues.slice(0, 2).join(" · ") || (fa ? "برای مقایسه" : "Compare");
+    };
     const label = info.label.split(" (")[0];
     this.$("scanDetails").textContent = this.cfg.lang === "fa"
       ? "پیشنهاد برای صورت " + label + " ‹" : "Picks for " + res.shape + " faces ›";
@@ -1139,7 +1158,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       <div class="rail" id="recRail">${list
         .map(
           (p) =>
-            `<button class="card rec" type="button" data-pick="${esc(p.id)}" style="width:108px"><em>${esc(p.name)}</em></button>`,
+            `<button class="card rec" type="button" data-pick="${esc(p.id)}"><bdi>${esc([p.brand,p.name].filter(Boolean).join(" · "))}</bdi><small>${esc(reason(p))}</small></button>`,
         )
         .join("")}</div>`;
     box.querySelectorAll("[data-pick]").forEach((b) => {
@@ -1176,7 +1195,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     });
     this.$("cancelScan")?.addEventListener("click", () => this.endScan(false));
     this.$("scanFit")?.addEventListener("click", () => {
-      if (this.state === "live" && !this.faceScan.active) this.runFaceScan();
+      this.requestScan();
     });
     this.$("sheetClose")?.addEventListener("click", () => this.openSheet(false));
     // انتخابِ فریم با واگذاریِ رویداد (کارت‌ها از نو ساخته می‌شوند)
@@ -1239,7 +1258,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     const L = (k) => t(this.cfg.lang, k);
     if (name === "snap") return this.snapshot();
     if (name === "cart") return this.addToCart();
-    if (name === "scan") return this.runFaceScan();
+    if (name === "scan") return this.requestScan();
     if (name === "camera") return this.resumeCamera();
     if (name === "photo") return this.pickPhoto();
     if (name === "fit") return this.openSheet();
@@ -1329,12 +1348,36 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     if (this.faceScan?.active) this.endScan(false);
     this.$("scanFit").hidden = true;
     this.$("scanDetails").hidden = true;
-    if (this.faceScan.done) {
+    if (this.faceScan.done || this.faceShape) {
       this.faceScan.reset();
       this.faceShape = this.scanMesh = null;
       this.$("shapeBox").replaceChildren();
       this.openSheet(false);
     }
+  }
+
+  requestScan() {
+    if (this.state !== "photo") return this.runFaceScan();
+    if (!this.cfg.features.faceScan || !this.pose || this.faceScan.active) return;
+    // A single photo can suggest styles but cannot verify repeatability.
+    const { landmarks, irisDiaPx } = this.pose;
+    const ctx = { W: this.el.cv.width, H: this.el.cv.height, irisDiaPx, fit: this.pose.headFit };
+    const q = frameQuality(landmarks, ctx);
+    if (!q.ok) return this.hint(t(this.lang, "scanHint_" + q.reasons[0]), true);
+    const m = measureFrame(landmarks, ctx);
+    const ratios = { length: m.height / m.cheek, forehead: m.forehead / m.cheek, jaw: m.jaw / m.cheek };
+    this.faceShape = { shape: classifyShape(ratios), ratios, frames: 1, metricSource: "photo" };
+    this.openSheet(false);
+    const box = this.$("shapeBox");
+    this.renderShapeResult(this.faceShape, box);
+    const note = document.createElement("p");
+    note.className = "lead";
+    note.textContent = this.cfg.lang === "fa"
+      ? "پیشنهادها از روی فرم صورت در عکس هستند. برای بررسی اندازه، با دوربین اسکن کن."
+      : "Photo picks use face shape. Scan with the camera to check sizing.";
+    box.prepend(note);
+    this.$("scanDetails").hidden = false;
+    this.emit("faceshape", this.faceShape);
   }
 
   runFaceScan() {
@@ -1344,6 +1387,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
     this.clearPicks();
     this.faceShape = this.scanMesh = null;
     this.$("shapeBox").replaceChildren();
+    this.stage.scanFit = null;
     this.faceScan.start(performance.now());
     this.scan.start();
     this.scanProgress = 0;
@@ -1467,6 +1511,7 @@ ${panel ? `  <section class="sheet" id="sheet" role="dialog" aria-modal="false" 
       this.el.stage.classList.add("photo-mode");
       this.pose = r.pose;
       this.state = "photo";
+      if (this.$("scanFit")) this.$("scanFit").hidden = false;
       this.booted = true;
       this.stage.resize(r.canvas.width, r.canvas.height);
       this.stage.buildEnv();
